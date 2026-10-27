@@ -1,0 +1,35 @@
+{
+  "name": "boardsmith",
+  "version": "0.0.1",
+  "description": "Headless, transport-agnostic board game logic library",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces && npm run test:packs",
+    "test:packs": "tsx --test games/*/scripts/*.test.ts examples/cross_game_playthroughs.test.ts",
+    "typecheck": "npm run typecheck --workspaces && tsc -p tsconfig.json && tsc -p games/tsconfig.json",
+    "demo": "tsx examples/rage_potion_demo.ts",
+    "play": "tsx packages/cli/src/play.ts",
+    "playthrough": "tsx examples/dungeon_playthrough.ts",
+    "survey": "tsx examples/cross_game_playthroughs.ts"
+  },
+  "dependencies": {
+    "@boardsmith/core": "*",
+    "@boardsmith/cli": "*",
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "@types/node": "^20.0.0",
+    "tsx": "^4.19.2",
+    "ts-node": "^10.9.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

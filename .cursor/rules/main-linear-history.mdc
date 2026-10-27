@@ -1,0 +1,33 @@
+---
+description: Keep main linear; do parallel merges and integration only on feature branches
+alwaysApply: true
+---
+
+# Linear `main` history
+
+`main` must stay a **straight, readable line**. Parallel agent waves, `--no-ff` merges, and integration rebases belong on feature / epic branches — never on `main`.
+
+## Do
+
+- Land Wave / epic work on branches such as `feat/cross-game-engine-survey` or `hamilka540/boo-*`.
+- Merge issue branches into the **integration branch** (`--no-ff` is fine there).
+- Update `main` only with a **fast-forward** or a **single squash/rebase** commit that advances the tip without introducing merge diamonds.
+- After an issue branch is merged into the integration branch, delete the local branch and remove its worktree so Git Graph does not draw a lane per tip.
+- Keep **only `main`** as a named ref on commits that are already on `main`. Starter worktrees with no unique commits should use detached HEAD so Git Graph does not paint a parallel rail through every shared commit.
+
+## Do not
+
+- Merge feature or worktree branches **into `main`** with `--no-ff` (no merge commits on `main`).
+- Commit M1/M2 wave work directly on `main`.
+- Leave finished `hamilka540/boo-*` branches checked out in worktrees after merge — they make the graph look braided even when `main` itself is linear.
+- Point `feat/*` or `boo-*` at the same tip as `main` with no extra commits — duplicate tips create the multi-column Git Graph even with a linear history.
+- Rewrite or force-push `main` unless the user explicitly asks.
+
+## Check
+
+```bash
+git log --oneline --graph main
+# expect a single column of commits, no merge diamonds
+```
+
+If `git log --all --graph` looks braided, that is expected while issue branches have unique commits. Confirm with `git log --graph main` (and that no other branch tip equals `main`) before “fixing” history.

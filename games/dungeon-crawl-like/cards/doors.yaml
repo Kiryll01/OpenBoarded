@@ -1,0 +1,281 @@
+# Door deck — monsters, curses, classes, races, wandering monsters, enhancers
+# All names and text are invented. No Munchkin trademarks used.
+
+# ── Monsters ──────────────────────────────────────────────────────────────
+
+- id: cave_slime
+  name: Cave Slime
+  type: monster
+  copies: 3
+  level: 1
+  treasures: 1
+  levels: 1
+  bad_stuff: { type: lose_levels, n: 1 }
+
+- id: plague_beetle
+  name: Plague Beetle
+  type: monster
+  copies: 2
+  level: 1
+  treasures: 1
+  levels: 1
+  bad_stuff: { type: discard_cards, n: 1 }
+
+- id: dire_rat
+  name: Dire Rat
+  type: monster
+  copies: 3
+  level: 2
+  treasures: 1
+  levels: 1
+  bad_stuff: { type: lose_levels, n: 1 }
+
+- id: goblin_scout
+  name: Goblin Scout
+  type: monster
+  copies: 2
+  level: 2
+  treasures: 1
+  levels: 1
+  bad_stuff: { type: discard_cards, n: 1 }
+
+- id: night_bat
+  name: Night Bat
+  type: monster
+  copies: 2
+  level: 4
+  treasures: 1
+  levels: 1
+  vs:
+    - { class: wizard, bonus: 3 }
+  bad_stuff: { type: lose_slot, slot: footgear }
+
+- id: fungus_farmer
+  name: Fungus Farmer
+  type: monster
+  copies: 2
+  level: 4
+  treasures: 2
+  levels: 1
+  bad_stuff: { type: discard_cards, n: 2 }
+
+- id: wailing_ghost
+  name: Wailing Ghost
+  type: monster
+  copies: 2
+  level: 6
+  treasures: 2
+  levels: 1
+  tags: [undead]
+  bad_stuff: { type: lose_race }
+
+- id: shadow_thief
+  name: Shadow Thief
+  type: monster
+  copies: 2
+  level: 6
+  treasures: 2
+  levels: 1
+  bad_stuff: { type: lose_item, which: highest_value }
+
+- id: ogre_cook
+  name: Ogre Cook
+  type: monster
+  copies: 2
+  level: 8
+  treasures: 2
+  levels: 1
+  vs:
+    - { race: dwarf, bonus: 2 }
+  bad_stuff: { type: lose_levels, n: 1 }
+
+- id: sewer_alligator
+  name: Sewer Alligator
+  type: monster
+  copies: 2
+  level: 8
+  treasures: 2
+  levels: 1
+  bad_stuff: { type: lose_slot, slot: armor }
+
+- id: grumpy_troll
+  name: Grumpy Troll
+  type: monster
+  copies: 2
+  level: 10
+  treasures: 3
+  levels: 1
+  vs:
+    - { race: elf, bonus: 5 }
+  bad_stuff: { type: lose_levels, n: 2 }
+
+- id: bandit_captain
+  name: Bandit Captain
+  type: monster
+  copies: 1
+  level: 10
+  treasures: 3
+  levels: 1
+  vs:
+    - { class: burglar, bonus: 3 }
+  bad_stuff: { type: lose_item, which: highest_value, or_lose_level: true }
+
+- id: crypt_knight
+  name: Crypt Knight
+  type: monster
+  copies: 1
+  level: 12
+  treasures: 3
+  levels: 1
+  tags: [undead]
+  bad_stuff: { type: lose_class }
+
+- id: stone_colossus
+  name: Stone Colossus
+  type: monster
+  copies: 1
+  level: 14
+  treasures: 4
+  levels: 2
+  bad_stuff: { type: lose_equipped }
+
+- id: mild_dragon
+  name: Dragon of Mild Inconvenience
+  type: monster
+  copies: 1
+  level: 16
+  treasures: 5
+  levels: 2
+  bad_stuff: { type: death }
+
+# ── Curses ────────────────────────────────────────────────────────────────
+
+- id: cursed_rust
+  name: Cursed Rust
+  type: curse
+  copies: 2
+  timing: any_time
+  effect: { type: lose_slot, slot: headgear }
+
+- id: tax_collector_curse
+  name: Tax Collector
+  type: curse
+  copies: 2
+  timing: any_time
+  effect: { type: lose_item, which: highest_value, or_lose_level: true }
+
+- id: lost_in_fog
+  name: Lost in Fog
+  type: curse
+  copies: 2
+  timing: any_time
+  effect: { type: lose_race }
+
+- id: pink_slip
+  name: Pink Slip
+  type: curse
+  copies: 2
+  timing: any_time
+  effect: { type: lose_class }
+
+- id: duck_of_doom
+  name: Duck of Doom
+  type: curse
+  copies: 1
+  timing: any_time
+  effect: { type: lose_levels, n: 2 }
+
+- id: loose_boots
+  name: Loose Boots
+  type: curse
+  copies: 2
+  timing: any_time
+  effect: { type: lose_slot, slot: footgear }
+
+- id: chicken_curse
+  name: Sudden Chicken
+  type: curse
+  copies: 1
+  timing: any_time
+  effect: { type: lose_levels, n: 1 }
+
+# ── Classes ───────────────────────────────────────────────────────────────
+
+- id: warrior_class
+  name: Warrior
+  type: class
+  copies: 2
+  extras: [tie_goes_to_player, berserk]
+
+- id: burglar_class
+  name: Burglar
+  type: class
+  copies: 2
+  extras: [backstab]
+
+- id: wizard_class
+  name: Wizard
+  type: class
+  copies: 2
+  extras: [wizard_bolt]
+
+- id: priest_class
+  name: Priest
+  type: class
+  copies: 2
+  extras: [vs_undead]
+
+# ── Races ─────────────────────────────────────────────────────────────────
+
+- id: elf_race
+  name: Elf
+  type: race
+  copies: 2
+  extras: [hand_limit_6, flee_plus_1]
+
+- id: dwarf_race
+  name: Dwarf
+  type: race
+  copies: 2
+  extras: [unlimited_big_items]
+
+- id: halfling_race
+  name: Halfling
+  type: race
+  copies: 2
+  extras: [flee_plus_1, flee_reroll]
+
+- id: orc_race
+  name: Orc
+  type: race
+  copies: 2
+  extras: [combat_plus_1]
+
+# ── Combat helpers ────────────────────────────────────────────────────────
+
+- id: wandering_monster_card
+  name: Wandering Monster
+  type: wandering_monster
+  copies: 3
+  timing: interference
+
+- id: plus_five
+  name: Really Angry
+  type: enhancer
+  copies: 2
+  timing: interference
+  bonus: 5
+
+- id: plus_ten
+  name: Extra Hideous
+  type: enhancer
+  copies: 1
+  timing: interference
+  bonus: 10
+
+- id: ancient_grudge
+  name: Ancient Grudge
+  type: enhancer
+  copies: 1
+  timing: interference
+  treasure_mult: 2

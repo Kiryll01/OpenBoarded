@@ -1,0 +1,190 @@
+# Treasure deck — items, one-shots, go-up-a-level cards
+# All names and text are invented. No Munchkin trademarks used.
+
+# ── Items ─────────────────────────────────────────────────────────────────
+
+- id: rusty_dagger
+  name: Rusty Dagger
+  type: item
+  copies: 3
+  slot: hands
+  hands: 1
+  bonus: 1
+  value: 100
+
+- id: flaming_blade
+  name: Flaming Blade
+  type: item
+  copies: 2
+  slot: hands
+  hands: 1
+  bonus: 3
+  value: 400
+  cannot: { class: [priest] }
+
+- id: swiss_polearm
+  name: Swiss-Army Polearm
+  type: item
+  copies: 2
+  slot: hands
+  hands: 1
+  bonus: 2
+  value: 300
+
+- id: tower_shield
+  name: Tower Shield
+  type: item
+  copies: 2
+  slot: hands
+  hands: 1
+  bonus: 2
+  value: 400
+
+- id: great_axe
+  name: Great Axe
+  type: item
+  copies: 1
+  slot: hands
+  hands: 2
+  bonus: 5
+  value: 600
+  big: true
+
+- id: really_big_club
+  name: Really Big Club
+  type: item
+  copies: 1
+  slot: hands
+  hands: 2
+  bonus: 4
+  value: 500
+  big: true
+
+- id: horned_helm
+  name: Horned Helm
+  type: item
+  copies: 2
+  slot: headgear
+  bonus: 1
+  value: 150
+
+- id: crown_of_echoes
+  name: Crown of Echoes
+  type: item
+  copies: 1
+  slot: headgear
+  bonus: 3
+  value: 400
+
+- id: leather_jerkin
+  name: Leather Jerkin
+  type: item
+  copies: 2
+  slot: armor
+  bonus: 1
+  value: 200
+
+- id: cloak_of_drafts
+  name: Cloak of Drafts
+  type: item
+  copies: 2
+  slot: armor
+  bonus: 1
+  value: 150
+
+- id: plate_mail
+  name: Plate Mail
+  type: item
+  copies: 1
+  slot: armor
+  bonus: 3
+  value: 600
+  big: true
+
+- id: enchanted_boots
+  name: Enchanted Boots
+  type: item
+  copies: 2
+  slot: footgear
+  bonus: 2
+  value: 300
+  cannot: { race: [dwarf] }
+
+- id: sneaky_slippers
+  name: Sneaky Slippers
+  type: item
+  copies: 2
+  slot: footgear
+  bonus: 1
+  flee: 2
+  value: 250
+
+- id: boots_of_panic
+  name: Boots of Panic
+  type: item
+  copies: 1
+  slot: footgear
+  bonus: 0
+  flee: 3
+  value: 200
+
+- id: lucky_charm
+  name: Lucky Charm
+  type: item
+  copies: 2
+  slot: none
+  bonus: 1
+  value: 150
+
+# ── One-shots ─────────────────────────────────────────────────────────────
+
+- id: rage_potion
+  name: Rage Potion
+  type: one_shot
+  copies: 3
+  timing: interference
+  effect: { type: modify_side, amount: 5 }
+
+- id: friendship_broth
+  name: Friendship Broth
+  type: one_shot
+  copies: 2
+  timing: interference
+  effect: { type: modify_side, amount: 3 }
+
+- id: dynamite_stick
+  name: Stick of Dynamite
+  type: one_shot
+  copies: 1
+  timing: interference
+  effect: { type: modify_side, amount: 10 }
+
+- id: panic_dust
+  name: Panic Dust
+  type: one_shot
+  copies: 2
+  timing: interference
+  effect: { type: modify_monster, amount: -5 }
+
+- id: instant_wall
+  name: Instant Wall
+  type: one_shot
+  copies: 2
+  timing: interference
+  effect: { type: modify_flee, amount: 3 }
+
+- id: healing_draught
+  name: Healing Draught
+  type: one_shot
+  copies: 2
+  timing: any_time
+  effect: { type: gain_level, n: 1 }
+
+# ── Levels ────────────────────────────────────────────────────────────────
+
+- id: go_up_a_level
+  name: Go Up a Level
+  type: go_up_a_level
+  copies: 4
+  timing: any_time
+  effect: { type: gain_level, n: 1 }

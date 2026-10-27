@@ -1,0 +1,39 @@
+# Tic-Tac-Toe — perfect-information placement on a grid.
+# STATUS: Playable via scripts/ until the engine interprets this file.
+
+game: Tic-Tac-Toe
+players: { min: 2, max: 2 }
+
+board:
+  type: grid
+  width: 3
+  height: 3
+
+spaces:
+  cell:
+    per: board_position
+    type: slot
+    capacity: 1
+    visibility: public
+    accepts: mark and cell.empty
+
+entities:
+  - type: mark
+    props: { owner: player }
+
+stats:
+  # no numeric stats; win is a pattern on the board
+
+flow:
+  - phase: main
+    order: alternating
+    turn:
+      - step: place
+        do:
+          - bind: cell
+            from: choose(empty cells)
+          - move(current_player.mark, cell)
+
+end:
+  when: line_of(3, same owner) or board.full
+  winner: owner of the line, or null if board.full

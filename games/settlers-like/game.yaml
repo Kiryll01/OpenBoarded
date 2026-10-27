@@ -1,0 +1,153 @@
+# Settlers-like
+# Reference pack (Catan-like mechanics, invented names).
+# IP note: names and wording are invented. No Catan trademarks used.
+#
+# STATUS: Design sketch. Will ship as games/settlers-like/ (a pack), never as
+# packages/settlers. See docs/ARCHITECTURE.md and PLAN.md M2.
+
+game: Settlers-like
+players: { min: 3, max: 4 }
+
+resources: [brick, lumber, wool, grain, ore]
+
+# ── Board ─────────────────────────────────────────────────────────────────
+board:
+  type: hex
+  layout: radius(2)                       # 19 tiles total
+  tiles:
+    terrain: shuffle([hills*3, forest*4, pasture*4, fields*4, mountains*3, desert])
+    number:  shuffle([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12]) skip_when terrain==desert
+  produces:
+    hills:     brick
+    forest:    lumber
+    pasture:   wool
+    fields:    grain
+    mountains: ore
+
+# ── Pieces ────────────────────────────────────────────────────────────────
+entities:
+  - type: road
+    on: edge
+    supply: 15
+    cost: { brick: 1, lumber: 1 }
+
+  - type: settlement
+    on: vertex
+    supply: 5
+    cost: { brick: 1, lumber: 1, wool: 1, grain: 1 }
+    vp: 1
+
+  - type: city
+    on: vertex
+    supply: 4
+    cost: { grain: 2, ore: 3 }
+    vp: 2
+    replaces: settlement
+
+  - type: robber
+    on: tile
+    neutral: true
+    start: tile where terrain == desert
+
+# ── Stats ─────────────────────────────────────────────────────────────────
+stats:
+  vp:
+    base: count(my.settlements) + 2*count(my.cities)
+    modifiers: []   # awards (longest road, largest army, vp cards) add here
+
+  road_length:
+    base: longestPath(my.roads, blocked_by: opponents.pieces)
+
+# ── Rules (overridable by harbors) ────────────────────────────────────────
+rules:
+  bank_ratio: { any: 4 }
+  hand_safe:  7
+
+# ── Harbor entities (override bank_ratio for their owners) ─────────────────
+# See DECISIONS.md D3 — same mechanism as Munchkin Warrior class
+# Harbor positions are data on the hex board (DECISIONS.md D22)
+
+# ── Awards ────────────────────────────────────────────────────────────────
+awards:
+  longest_road:
+    value: road_length
+    min: 5
+    vp: 2
+    held_by: player with highest road_length (min 5), or none
+
+  largest_army:
+    value: count(my.played where type == knight)
+    min: 3
+    vp: 2
+    held_by: player with most knights (min 3), or none
+
+# ── Sub-flows ─────────────────────────────────────────────────────────────
+subflows:
+  robber:
+    steps:
+      - simultaneous: players where hand.size > rules.hand_safe
+        do: discard(floor(hand.size / 2))
+      - do: move(robber, choose(tile where tile != robber.current))
+      - do: steal(1, from: choose(players adjacent_to robber where hand.size > 0))
+
+# ── Windows ───────────────────────────────────────────────────────────────
+windows:
+  before_roll:
+    open_to: current_player
+    closes_when: all_pass
+    allows: [play(knight)]
+
+# ── Deals ─────────────────────────────────────────────────────────────────
+deals:
+  trade:
+    from: current_player
+    to: choose(other_players)
+    terms: resources <-> resources
+    settlement: immediately
+
+# ── Flow ──────────────────────────────────────────────────────────────────
+flow:
+  - phase: setup
+    order: snake
+    turn:
+      - step: place_settlement
+        do: place(settlement, free: true)
+      - step: place_road
+        do: place(road, free: true, adjacent_to: last_placed)
+    after_round_2:
+      do: gain(resources of tiles around last_placed_settlement)
+
+  - phase: main
+    order: clockwise
+    turn:
+      - step: roll
+        do:
+          - bind: result
+            from: roll(2d6)
+          - if:
+              condition: result == 7
+              then: start(subflow, robber)
+              else:
+                - forEach: tile in tiles where number == result and not robber.on(tile)
+                  do:
+                    forEach: piece in tile.vertices.pieces
+                    do: gain(piece.owner, produces[tile.terrain], piece is city ? 2 : 1)
+
+      - step: actions
+        open_window: before_roll   # opens before roll for knight only
+        repeat_until: end_turn
+        options:
+          - build(settlement)
+          - build(road)
+          - build(city)
+          - buy(dev_card)
+          - trade.bank
+          - trade.players
+          - play(dev_card, max_per_turn: 1)
+          - end_turn
+
+# ── End condition ─────────────────────────────────────────────────────────
+end:
+  when: my.vp >= 10
+  checked: on_my_turn
+  winner: player where vp >= 10

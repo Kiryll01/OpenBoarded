@@ -1,0 +1,662 @@
+/**
+ * YAML loader and checker entry point.
+ *
+ * loadGameYaml() parses a game directory and returns a validated
+ * GameDefinition, or throws a structured list of errors.
+ *
+ * The two-stage pipeline (DECISIONS.md D5):
+ *   1. PARSE  — YAML text → raw AST nodes
+ *   2. CHECK  — validate names, types, and primitive signatures at load time
+ */
+
+import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { parse as parseYaml } from 'yaml'
+import { checkEffect } from './checker/index.js'
+import { emptyDefinition } from './definition.js'
+import { ParseError } from './parser/error.js'
+import { parseEffect, parseExpression, yamlToEffect } from './parser/index.js'
+import { loadYamlTable, TableLoadError } from './table/index.js'
+import type { EffectNode, Expression, Rule, RuleValue, Space, SpaceType, SpaceVisibility } from './types/concepts.js'
+import type {
+  EntityTableSource,
+  EntityTemplate,
+  EntityTypeDefinition,
+  GameDefinition,
+  PropDefinition,
+  StatDefinition,
+} from './types/state.js'
+import type { LoadDiagnostic } from './types/diagnostics.js'
+
+export type { LoadDiagnostic } from './types/diagnostics.js'
+
+export interface LoadResult {
+  definition: GameDefinition
+  warnings: LoadDiagnostic[]
+}
+
+export interface LoadError extends Error {
+  errors: LoadDiagnostic[]
+}
+
+export function isLoadError(err: unknown): err is LoadError {
+  return err instanceof Error && 'errors' in err && Array.isArray((err as LoadError).errors)
+}
+
+export interface LoadGameOptions {
+  /** Directory that contains game.yaml (needed to resolve cards/*.yaml tables). */
+  gameDir?: string
+}
+
+/**
+ * Load and validate a game from a directory path.
+ *
+ * Expects the directory to contain at least a `game.yaml` file.
+ * Fills spaces, stats, rules, entity types/templates, setup, and end AST.
+ */
+export async function loadGameYaml(gameDir: string): Promise<LoadResult> {
+  const file = path.join(gameDir, 'game.yaml')
+  const text = await readFile(file, 'utf8')
+  return loadGameYamlText(text, file, { gameDir })
+}
+
+/** Sync variant for pack scripts that construct games in constructors. */
+export function loadGameYamlSync(gameDir: string): LoadResult {
+  const file = path.join(gameDir, 'game.yaml')
+  const text = readFileSync(file, 'utf8')
+  return loadGameYamlText(text, file, { gameDir })
+}
+
+export function loadGameYamlText(
+  text: string,
+  file = '<yaml>',
+  options: LoadGameOptions = {},
+): LoadResult {
+  const diagnostics: LoadDiagnostic[] = []
+  let raw: unknown
+  try {
+    raw = parseYaml(text)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    throw loadError([{ severity: 'error', file, message }])
+  }
+
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw loadError([{ severity: 'error', file, message: 'game.yaml must be a mapping' }])
+  }
+
+  const doc = raw as Record<string, unknown>
+  let setup: EffectNode = { kind: 'sequence', steps: [] }
+
+  const effectSource = doc['setup'] ?? doc['effect']
+  if (effectSource !== undefined) {
+    try {
+      setup = typeof effectSource === 'string'
+        ? parseEffect(effectSource)
+        : yamlToEffect(effectSource)
+      diagnostics.push(...checkEffect(setup, { file }))
+    } catch (err) {
+      pushCaught(diagnostics, file, err)
+    }
+  }
+
+  const spaceDefinitions = parseSpaces(doc['spaces'], file, diagnostics)
+  const statDefinitions = parseStats(doc['stats'], file, diagnostics)
+  const ruleDefinitions = parseRules(doc['rules'], file, diagnostics)
+  const { entityTypes, tableJobs } = parseEntities(doc['entities'], file, diagnostics)
+  const { endCondition, winner } = parseEnd(doc['end'], file, diagnostics)
+
+  const gameDir = options.gameDir ?? path.dirname(file)
+  const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics)
+
+  const errors = diagnostics.filter((d) => d.severity === 'error')
+  if (errors.length > 0) throw loadError(errors)
+
+  const players = parsePlayers(doc['players'])
+  const definition = emptyDefinition({
+    id: String(doc['id'] ?? doc['game'] ?? 'game'),
+    name: String(doc['name'] ?? doc['game'] ?? 'Game'),
+    players,
+    setup,
+    spaceDefinitions,
+    statDefinitions,
+    ruleDefinitions,
+    entityTypes,
+    entityTemplates,
+    endCondition,
+    winner,
+  })
+
+  return {
+    definition,
+    warnings: diagnostics.filter((d) => d.severity === 'warning'),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Spaces
+// ---------------------------------------------------------------------------
+
+function parseSpaces(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): Space[] {
+  if (raw === undefined || raw === null) return []
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: 'spaces must be a mapping' })
+    return []
+  }
+  const spaces: Space[] = []
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    try {
+      spaces.push(parseSpace(id, value, file))
+    } catch (err) {
+      pushCaught(diagnostics, file, err)
+    }
+  }
+  return spaces
+}
+
+function parseSpace(id: string, raw: unknown, file: string): Space {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`spaces.${id} must be a mapping`)
+  }
+  const o = raw as Record<string, unknown>
+  const per =
+    o['per'] === 'player' || o['per'] === 'board_position'
+      ? (o['per'] as 'player' | 'board_position')
+      : null
+  const type = parseSpaceType(o['type'], per, id)
+  const visibility = parseVisibility(o['visibility'])
+  const capacity =
+    o['capacity'] === 'unlimited'
+      ? 'unlimited'
+      : typeof o['capacity'] === 'number'
+        ? o['capacity']
+        : type === 'slot'
+          ? 1
+          : 'unlimited'
+
+  let accepts: Expression | null = null
+  if (o['accepts'] !== undefined) {
+    accepts = parseLooseExpression(o['accepts'], `${file}:spaces.${id}.accepts`)
+  }
+
+  const slots =
+    o['slots'] && typeof o['slots'] === 'object' && !Array.isArray(o['slots'])
+      ? Object.fromEntries(
+          Object.entries(o['slots'] as Record<string, unknown>).map(([k, v]) => [
+            k,
+            typeof v === 'number' ? v : 1,
+          ]),
+        )
+      : undefined
+
+  const refillFrom = typeof o['refill_from'] === 'string' ? o['refill_from'] : null
+
+  return {
+    id,
+    type,
+    capacity,
+    visibility,
+    accepts,
+    owner: null,
+    per,
+    refillFrom,
+    ...(slots ? { slots } : {}),
+  }
+}
+
+function parseSpaceType(
+  raw: unknown,
+  per: 'player' | 'board_position' | null,
+  id: string,
+): SpaceType {
+  if (typeof raw === 'string') {
+    const allowed: SpaceType[] = [
+      'deck', 'hand', 'pile', 'slot', 'zone', 'vertex', 'edge', 'face',
+    ]
+    if ((allowed as string[]).includes(raw)) return raw as SpaceType
+  }
+  if (per === 'board_position') return 'slot'
+  if (per === 'player') {
+    if (id === 'hand' || id.endsWith('_hand')) return 'hand'
+    return 'zone'
+  }
+  return 'pile'
+}
+
+function parseVisibility(raw: unknown): SpaceVisibility {
+  if (raw === 'public' || raw === 'hidden' || raw === 'owner') return raw
+  return 'public'
+}
+
+// ---------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------
+
+function parseStats(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): StatDefinition[] {
+  if (raw === undefined || raw === null) return []
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: 'stats must be a mapping' })
+    return []
+  }
+  const stats: StatDefinition[] = []
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    try {
+      stats.push(parseStat(id, value, file))
+    } catch (err) {
+      pushCaught(diagnostics, file, err)
+    }
+  }
+  return stats
+}
+
+function parseStat(id: string, raw: unknown, file: string): StatDefinition {
+  if (typeof raw === 'number') {
+    return { id, base: raw }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`stats.${id} must be a mapping or number`)
+  }
+  const o = raw as Record<string, unknown>
+  const baseRaw = o['base']
+  let base: number | Expression
+  if (typeof baseRaw === 'number') {
+    base = baseRaw
+  } else if (typeof baseRaw === 'boolean') {
+    base = { kind: 'literal', value: baseRaw }
+  } else if (typeof baseRaw === 'string') {
+    base = parseLooseExpression(baseRaw, `${file}:stats.${id}.base`)
+  } else if (baseRaw === undefined) {
+    base = 0
+  } else {
+    base = parseLooseExpression(baseRaw, `${file}:stats.${id}.base`)
+  }
+  const stat: StatDefinition = { id, base }
+  if (typeof o['min'] === 'number') stat.min = o['min']
+  if (typeof o['max'] === 'number') stat.max = o['max']
+  return stat
+}
+
+// ---------------------------------------------------------------------------
+// Rules
+// ---------------------------------------------------------------------------
+
+function parseRules(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): Rule[] {
+  if (raw === undefined || raw === null) return []
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: 'rules must be a mapping' })
+    return []
+  }
+  const rules: Rule[] = []
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      typeof value !== 'number' &&
+      typeof value !== 'string' &&
+      typeof value !== 'boolean'
+    ) {
+      diagnostics.push({
+        severity: 'warning',
+        file,
+        message: `rules.${id}: expected a scalar default; skipping`,
+      })
+      continue
+    }
+    rules.push({ id, default: value as RuleValue, overrides: [] })
+  }
+  return rules
+}
+
+// ---------------------------------------------------------------------------
+// Entities + tables
+// ---------------------------------------------------------------------------
+
+interface TableJob {
+  entityType: string
+  source: EntityTableSource
+}
+
+function parseEntities(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): { entityTypes: Record<string, EntityTypeDefinition>; tableJobs: TableJob[] } {
+  const entityTypes: Record<string, EntityTypeDefinition> = {}
+  const tableJobs: TableJob[] = []
+  if (raw === undefined || raw === null) {
+    return { entityTypes, tableJobs }
+  }
+
+  if (Array.isArray(raw)) {
+    for (const [i, item] of raw.entries()) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        diagnostics.push({
+          severity: 'error',
+          file,
+          message: `entities[${i}] must be a mapping`,
+        })
+        continue
+      }
+      const o = item as Record<string, unknown>
+      const type = String(o['type'] ?? '')
+      if (!type) {
+        diagnostics.push({
+          severity: 'error',
+          file,
+          message: `entities[${i}] missing type`,
+        })
+        continue
+      }
+      const def = buildEntityType(type, o, file, diagnostics)
+      entityTypes[type] = def
+      for (const source of def.tables ?? []) {
+        tableJobs.push({ entityType: type, source })
+      }
+    }
+    return { entityTypes, tableJobs }
+  }
+
+  if (typeof raw !== 'object') {
+    diagnostics.push({ severity: 'error', file, message: 'entities must be a mapping or list' })
+    return { entityTypes, tableJobs }
+  }
+
+  for (const [type, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      diagnostics.push({
+        severity: 'error',
+        file,
+        message: `entities.${type} must be a mapping`,
+      })
+      continue
+    }
+    const def = buildEntityType(type, value as Record<string, unknown>, file, diagnostics)
+    entityTypes[type] = def
+    for (const source of def.tables ?? []) {
+      tableJobs.push({ entityType: type, source })
+    }
+  }
+  return { entityTypes, tableJobs }
+}
+
+function buildEntityType(
+  type: string,
+  o: Record<string, unknown>,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): EntityTypeDefinition {
+  const props = parsePropSchema(o['props'], `entities.${type}`, file, diagnostics)
+  const tags = Array.isArray(o['tags'])
+    ? (o['tags'] as unknown[]).map((t) => String(t))
+    : []
+  const tables = parseTableSources(o['tables'], `entities.${type}`, file, diagnostics)
+  const playBehavior = parsePlayBehavior(o['play_behavior'] ?? o['playBehavior'])
+  const def: EntityTypeDefinition = {
+    type,
+    tags,
+    props,
+    actions: [],
+    triggers: [],
+  }
+  if (playBehavior) def.playBehavior = playBehavior
+  if (tables.length > 0) def.tables = tables
+  return def
+}
+
+function parsePropSchema(
+  raw: unknown,
+  at: string,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): Record<string, PropDefinition> {
+  if (raw === undefined || raw === null) return {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: `${at}.props must be a mapping` })
+    return {}
+  }
+  const props: Record<string, PropDefinition> = {}
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    props[name] = coercePropDefinition(value)
+  }
+  return props
+}
+
+function coercePropDefinition(raw: unknown): PropDefinition {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const o = raw as Record<string, unknown>
+    if (typeof o['type'] === 'string') {
+      const type = o['type'] as PropDefinition['type']
+      const def: PropDefinition = { type }
+      if ('default' in o) def.default = o['default']
+      if (o['required'] === true) def.required = true
+      return def
+    }
+  }
+  if (Array.isArray(raw)) {
+    return { type: 'list', default: raw }
+  }
+  if (typeof raw === 'number') return { type: 'number', default: raw }
+  if (typeof raw === 'boolean') return { type: 'boolean', default: raw }
+  if (typeof raw === 'string') return { type: 'string', default: raw }
+  if (raw && typeof raw === 'object') return { type: 'object', default: raw }
+  return { type: 'object' }
+}
+
+function parseTableSources(
+  raw: unknown,
+  at: string,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): EntityTableSource[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: `${at}.tables must be a list` })
+    return []
+  }
+  const sources: EntityTableSource[] = []
+  for (const [i, item] of raw.entries()) {
+    if (typeof item === 'string') {
+      sources.push({ file: item })
+      continue
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      diagnostics.push({
+        severity: 'error',
+        file,
+        message: `${at}.tables[${i}] must be a mapping or path string`,
+      })
+      continue
+    }
+    const o = item as Record<string, unknown>
+    const tableFile = typeof o['file'] === 'string' ? o['file'] : ''
+    if (!tableFile) {
+      diagnostics.push({
+        severity: 'error',
+        file,
+        message: `${at}.tables[${i}] missing file`,
+      })
+      continue
+    }
+    const defaults =
+      o['defaults'] && typeof o['defaults'] === 'object' && !Array.isArray(o['defaults'])
+        ? (o['defaults'] as Record<string, unknown>)
+        : undefined
+    sources.push(defaults ? { file: tableFile, defaults } : { file: tableFile })
+  }
+  return sources
+}
+
+function parsePlayBehavior(
+  raw: unknown,
+): EntityTypeDefinition['playBehavior'] | undefined {
+  if (
+    raw === 'one_shot' ||
+    raw === 'item' ||
+    raw === 'permanent' ||
+    raw === 'curse'
+  ) {
+    return raw
+  }
+  return undefined
+}
+
+function loadEntityTables(
+  entityTypes: Record<string, EntityTypeDefinition>,
+  jobs: TableJob[],
+  gameDir: string,
+  diagnostics: LoadDiagnostic[],
+): EntityTemplate[] {
+  const templates: EntityTemplate[] = []
+  const seen = new Set<string>()
+  for (const job of jobs) {
+    const def = entityTypes[job.entityType]
+    if (!def) continue
+    const file = path.resolve(gameDir, job.source.file)
+    try {
+      const rows = loadYamlTable(
+        file,
+        { type: job.entityType, props: def.props, tags: def.tags },
+        { defaults: job.source.defaults ?? {}, at: file },
+      )
+      for (const row of rows) {
+        if (seen.has(row.id)) {
+          diagnostics.push({
+            severity: 'error',
+            file,
+            message: `Duplicate entity id "${row.id}"`,
+          })
+          continue
+        }
+        seen.add(row.id)
+        templates.push(row)
+      }
+    } catch (err) {
+      if (err instanceof TableLoadError) {
+        diagnostics.push({ severity: 'error', file, message: err.message })
+      } else {
+        pushCaught(diagnostics, file, err)
+      }
+    }
+  }
+  return templates
+}
+
+// ---------------------------------------------------------------------------
+// End condition
+// ---------------------------------------------------------------------------
+
+function parseEnd(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): { endCondition: Expression; winner: Expression } {
+  let endCondition: Expression = { kind: 'literal', value: false }
+  let winner: Expression = { kind: 'literal', value: false }
+  if (raw === undefined || raw === null) {
+    return { endCondition, winner }
+  }
+  if (typeof raw === 'string') {
+    endCondition = parseLooseExpression(raw, `${file}:end`, diagnostics)
+    return { endCondition, winner }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: 'end must be a mapping or expression' })
+    return { endCondition, winner }
+  }
+  const o = raw as Record<string, unknown>
+  if (o['when'] !== undefined) {
+    endCondition = parseLooseExpression(o['when'], `${file}:end.when`, diagnostics)
+  }
+  if (o['winner'] !== undefined) {
+    winner = parseLooseExpression(o['winner'], `${file}:end.winner`, diagnostics)
+  }
+  return { endCondition, winner }
+}
+
+/**
+ * Best-effort expression parse. Query/lambda syntax that the M0 parser cannot
+ * read yet is kept as a string literal so GameDefinition still holds an AST.
+ */
+function parseLooseExpression(
+  raw: unknown,
+  at: string,
+  diagnostics?: LoadDiagnostic[],
+): Expression {
+  if (typeof raw === 'number' || typeof raw === 'boolean') {
+    return { kind: 'literal', value: raw }
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (trimmed.length === 0) return { kind: 'literal', value: false }
+    try {
+      return parseExpression(trimmed)
+    } catch {
+      if (diagnostics) {
+        diagnostics.push({
+          severity: 'warning',
+          file: at.split(':')[0] ?? at,
+          message: `${at}: keeping unparsed expression as literal (query syntax lands later)`,
+        })
+      }
+      return { kind: 'literal', value: trimmed }
+    }
+  }
+  if (raw && typeof raw === 'object') {
+    try {
+      return yamlToEffect(raw)
+    } catch (err) {
+      if (diagnostics) pushCaught(diagnostics, at, err)
+      return { kind: 'literal', value: false }
+    }
+  }
+  return { kind: 'literal', value: false }
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
+function parsePlayers(raw: unknown): { min: number; max: number } {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const o = raw as Record<string, unknown>
+    const min = typeof o['min'] === 'number' ? o['min'] : 1
+    const max = typeof o['max'] === 'number' ? o['max'] : 6
+    return { min, max }
+  }
+  return { min: 1, max: 6 }
+}
+
+function pushCaught(diagnostics: LoadDiagnostic[], file: string, err: unknown): void {
+  if (err instanceof ParseError) {
+    diagnostics.push({
+      severity: 'error',
+      file,
+      line: err.line,
+      col: err.col,
+      message: err.message,
+    })
+    return
+  }
+  diagnostics.push({
+    severity: 'error',
+    file,
+    message: err instanceof Error ? err.message : String(err),
+  })
+}
+
+function loadError(errors: LoadDiagnostic[]): LoadError {
+  const err = new Error(errors.map((e) => e.message).join('\n')) as LoadError
+  err.errors = errors
+  return err
+}

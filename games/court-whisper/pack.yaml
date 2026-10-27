@@ -1,0 +1,9 @@
+id: court-whisper
+name: Court Whisper
+version: 0.1.0
+engine: ">=0.0.1 <0.2.0"
+entry: game.yaml
+players: { min: 2, max: 4 }
+scripts:
+  - scripts/index.ts
+license: MIT

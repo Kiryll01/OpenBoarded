@@ -1,0 +1,317 @@
+/**
+ * The ten core concepts (DECISIONS.md D3).
+ *
+ * These are the *type-level* shapes. No logic here — just structure.
+ * Every game, regardless of genre, is described only in these terms.
+ */
+
+// ---------------------------------------------------------------------------
+// 1. Entity — anything that exists in a game
+// ---------------------------------------------------------------------------
+
+export interface Entity {
+  id: string
+  type: string             // e.g. 'card', 'piece', 'tile', 'player'
+  tags: string[]           // e.g. ['monster', 'undead']
+  props: Record<string, unknown>  // arbitrary key-value data (cost, level, vp, …)
+  space: string            // current space id
+  owner: string | null     // player id, or null for neutral/shared
+}
+
+// ---------------------------------------------------------------------------
+// 2. Space — where entities live
+// ---------------------------------------------------------------------------
+
+export interface Space {
+  id: string
+  type: SpaceType
+  capacity: number | 'unlimited'
+  visibility: SpaceVisibility
+  // An expression (parsed from YAML) that gates what can enter this space.
+  // Evaluated by the checker at load time, and by the engine at runtime.
+  accepts: Expression | null
+  // For per-player spaces: which player this space belongs to.
+  owner: string | null
+  // When set, one copy of this space exists per player / board cell.
+  per?: 'player' | 'board_position' | null
+  // When this deck is empty, `draw` reshuffles entities from this space into it.
+  refillFrom?: string | null
+  // Named slot capacities (e.g. equipped headgear/armor/hands).
+  slots?: Record<string, number>
+}
+
+export type SpaceType =
+  | 'deck'       // ordered, draw from top/bottom
+  | 'hand'       // unordered, owned by a player
+  | 'pile'       // unordered, shared
+  | 'slot'       // holds exactly one entity (equipment slot, board position)
+  | 'zone'       // free-form region (a hand's worth of slots, a board area)
+  | 'vertex'     // graph node — used for hex/grid/network boards
+  | 'edge'       // graph connection — roads, routes
+  | 'face'       // graph cell — tiles, hexes
+
+export type SpaceVisibility =
+  | 'public'         // all players see identity
+  | 'hidden'         // no player sees identity (only count / type)
+  | 'owner'          // only the owning player sees identity
+
+// ---------------------------------------------------------------------------
+// 3. Stat — a computed value
+// ---------------------------------------------------------------------------
+
+export interface Stat {
+  id: string
+  // Base value: a literal number or an expression.
+  base: number | Expression
+  // Active modifiers applied in layering order: set → add → multiply → clamp.
+  modifiers: Modifier[]
+  // Derived value — computed, never stored. Access via engine.getStat().
+}
+
+export interface Modifier {
+  id: string
+  statId: string
+  target: string       // entity or player id the modifier applies to
+  layer: 'set' | 'add' | 'multiply' | 'clamp'
+  value: number | Expression
+  source: string       // entity id that applied this modifier
+  scope: ModifierScope
+  // Persistence is per-modifier (DECISIONS.md D24). Defaults: both false.
+  persistIfSourceDestroyed?: boolean
+  persistOnZoneChange?: boolean
+}
+
+export type ModifierScope =
+  | { type: 'until_event'; event: string }
+  | { type: 'while_condition'; condition: Expression }
+  | { type: 'permanent' }
+
+// ---------------------------------------------------------------------------
+// 4. Rule — a named, overridable game parameter
+// ---------------------------------------------------------------------------
+
+export interface Rule {
+  id: string
+  // Default value.
+  default: RuleValue
+  // Per-player or per-entity overrides (e.g. harbors, class cards).
+  overrides: RuleOverride[]
+}
+
+export type RuleValue = number | string | boolean
+
+export interface RuleOverride {
+  value: RuleValue
+  scope: string  // e.g. 'owner', 'adjacent_players', 'all'
+  source: string // entity id that provides the override
+}
+
+// ---------------------------------------------------------------------------
+// 5. Flow — hierarchical state machine
+// ---------------------------------------------------------------------------
+
+export interface Flow {
+  // Top-level phases in order.
+  phases: Phase[]
+}
+
+export interface Phase {
+  id: string
+  order: TurnOrder
+  steps: Step[]
+}
+
+export interface Step {
+  id: string
+  type: StepType
+  // The effect to run when this step starts, if any.
+  do: Effect | null
+  // Sub-choices or options shown to the player.
+  options: Action[]
+}
+
+export type StepType =
+  | 'single_player'    // only the current player acts
+  | 'multi_active'     // several players act simultaneously (e.g. discard on a 7)
+  | 'automatic'        // no player input; engine runs the effect and advances
+
+export type TurnOrder =
+  | 'clockwise'
+  | 'counter_clockwise'
+  | 'snake'          // 1→N then N→1, used in setup phases
+  | 'initiative'     // sorted by a stat each round
+  | 'simultaneous'   // all players at once
+
+// ---------------------------------------------------------------------------
+// 6. Action — something a player can do
+// ---------------------------------------------------------------------------
+
+export interface Action {
+  id: string
+  timing: string       // name of the window where this can be played, or 'always'
+  when: Expression | null   // additional condition expression
+  cost: Effect | null        // what the player pays to take this action
+  effect: Effect             // what happens
+  // Opt-in undo (DECISIONS.md D18). Default false: the action cannot be undone.
+  undoable?: boolean
+}
+
+// ---------------------------------------------------------------------------
+// 7. Effect — a tree of primitives (the AST node)
+// ---------------------------------------------------------------------------
+
+// The AST produced by the parser. Each node is a primitive call or a literal.
+// See packages/core/src/parser/ for how YAML → EffectNode.
+export type Effect = EffectNode
+
+export type EffectNode =
+  | PrimitiveCall
+  | Literal
+  | Identifier
+  | Binding
+  | Sequence
+  | Conditional
+  | Lambda
+
+export interface PrimitiveCall {
+  kind: 'call'
+  name: string
+  // Named arguments (`until: combat_end`). Positional args are bound to
+  // these names by the checker in primitive-declaration order.
+  args: Record<string, EffectNode>
+  positional: EffectNode[]
+}
+
+export interface Identifier {
+  kind: 'ident'
+  path: string[]   // `combat.sides` → ['combat', 'sides']
+}
+
+export interface Literal {
+  kind: 'literal'
+  value: string | number | boolean
+}
+
+export interface Binding {
+  kind: 'bind'
+  name: string        // variable name, e.g. 'n'
+  value: EffectNode
+  then: EffectNode
+}
+
+export interface Sequence {
+  kind: 'sequence'
+  steps: EffectNode[]
+}
+
+export interface Conditional {
+  kind: 'if'
+  condition: EffectNode
+  then: EffectNode
+  else: EffectNode | null
+}
+
+/** `h => getStat(h, strength)` — unevaluated body for query primitives. */
+export interface Lambda {
+  kind: 'lambda'
+  params: string[]
+  body: EffectNode
+}
+
+// Expression is an alias — expressions are a subset of Effect nodes
+// that read state without changing it and return a value.
+export type Expression = EffectNode
+
+// ---------------------------------------------------------------------------
+// 8. Window — a timing point for interrupt actions
+// ---------------------------------------------------------------------------
+
+export interface Window {
+  id: string
+  // Who may play actions into this window.
+  openTo: WindowAudience
+  // The window closes when this condition is met.
+  closesWhen: WindowClose
+  // Which action timings are allowed inside this window.
+  allows: string[]
+}
+
+// Concurrent windows use an MTG-style LIFO stack (DECISIONS.md D21).
+// Playing an action pushes a frame; resolve the top frame first;
+// a new action resets the pass count on that frame.
+
+export type WindowAudience =
+  | 'current_player'
+  | 'all_players'
+  | 'opponents'
+  | Expression   // a dynamic set
+
+export type WindowClose =
+  | 'all_pass'       // everyone passes in a row
+  | 'one_pass'       // closes after first pass
+  | { type: 'after_n'; n: number }
+
+// ---------------------------------------------------------------------------
+// 9. Deal — an offer between players
+// ---------------------------------------------------------------------------
+
+export interface Deal {
+  id: string
+  from: string    // player id or expression
+  to: string      // player id or expression
+  terms: DealTerm[]
+  settlement: DealSettlement
+}
+
+export interface DealTerm {
+  description: string
+  effect: Effect          // what one party gives
+  beneficiary: string     // who receives it
+}
+
+export type DealSettlement =
+  | 'immediately'
+  | { type: 'on_event'; event: string }   // e.g. settle when combat ends in a win
+
+// ---------------------------------------------------------------------------
+// 10. Trigger — reactive rule
+// ---------------------------------------------------------------------------
+
+export interface Trigger {
+  id: string
+  on: string             // event name to listen for
+  when: Expression | null
+  // 'instead' replaces the event; plain 'do' runs after it.
+  mode: 'after' | 'instead'
+  effect: Effect
+  source: string         // entity id that owns this trigger
+}
+
+// ---------------------------------------------------------------------------
+// Board — optional spatial topology (DECISIONS.md D22)
+// ---------------------------------------------------------------------------
+
+export type BoardKind = 'hex' | 'grid' | 'graph' | 'vector_tree'
+
+export interface Board {
+  kind: BoardKind
+  // Topology is data. Hex/grid/graph live in board.yaml.
+  // `vector_tree` is an irregular custom layout of positioned nodes.
+  // Omit Board entirely for non-spatial games (e.g. 21).
+}
+
+// ---------------------------------------------------------------------------
+// Storyteller — NPC / plot actor (DECISIONS.md D23)
+// ---------------------------------------------------------------------------
+
+export interface Storyteller {
+  id: string
+  // Trigger flows this actor runs. `npc` is an accepted alias in YAML.
+  flows: StorytellerFlow[]
+}
+
+export interface StorytellerFlow {
+  on: string                  // event name
+  chance: number              // 0–100, or a weighted table in YAML
+  do: Effect
+}

@@ -1,0 +1,59 @@
+# Rail Links — Ticket to Ride-like. Invented names. No Ticket to Ride trademarks.
+# STATUS: Playable via scripts/ until the engine interprets this file.
+
+game: Rail Links
+players: { min: 2, max: 4 }
+
+board:
+  type: graph
+  nodes: [Northport, Midfield, Southgate, Eastmere, Westford]
+  edges:
+    - { id: nm_blue, a: Northport, b: Midfield, color: blue, length: 2 }
+    - { id: ms_red, a: Midfield, b: Southgate, color: red, length: 2 }
+    - { id: ne_green, a: Northport, b: Eastmere, color: green, length: 3 }
+    - { id: es_yellow, a: Eastmere, b: Southgate, color: yellow, length: 2 }
+    - { id: me_black, a: Midfield, b: Eastmere, color: black, length: 2 }
+    - { id: mw_orange, a: Midfield, b: Westford, color: orange, length: 2 }
+    - { id: ws_white, a: Westford, b: Southgate, color: white, length: 2 }
+    - { id: nw_gray, a: Northport, b: Westford, color: gray, length: 2 }
+
+spaces:
+  train_deck: { type: deck, visibility: hidden, refill_from: train_discard }
+  train_discard: { type: pile, visibility: public }
+  hand: { per: player, visibility: owner }
+  tickets: { per: player, visibility: owner }
+
+rules:
+  trains: 10
+  draw_cards: 2
+  last_round_when_trains_le: 2
+  gray_pays: any_single_color
+
+stats:
+  trains_left: { base: rules.trains }
+  score:
+    base: >
+      sum(claimed routes, length_points)
+      + sum(tickets where connected(from, to), points)
+      - sum(tickets where not connected(from, to), points)
+
+flow:
+  - phase: setup
+    do:
+      - deal(4, train_deck, to: hand)
+      - deal(2, ticket_deck, to: tickets)
+  - phase: main
+    order: clockwise
+    turn:
+      options:
+        - draw: draw(2, train_deck, to: hand)
+        - claim:
+            when: can_pay(route.cost) and trains_left >= route.length and route.owner == null
+            do:
+              - pay(route.cost)
+              - set(route.owner, current_player)
+              - gain(trains_left, -route.length)
+
+end:
+  when: last_round_complete
+  winner: player with highest score

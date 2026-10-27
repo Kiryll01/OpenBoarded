@@ -1,0 +1,199 @@
+import type { EffectNode, Expression, PrimitiveCall } from '../types/concepts.js'
+import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
+import type { GameDefinition, GameState } from '../types/state.js'
+import type { ParamType, PrimitiveContext } from '../primitives/registry.js'
+import { getPrimitive } from '../primitives/registry.js'
+import { EventLog } from '../events/log.js'
+import { SeededRng } from '../rng.js'
+import { computeStat } from '../stats.js'
+import { FizzleSignal, PauseError } from './signals.js'
+
+export interface EvalEnv {
+  state: GameState
+  definition: GameDefinition
+  actor: string
+  bindings: Record<string, unknown>
+  log: EventLog
+  rng: SeededRng
+  /** Answers already recorded for this effect (replay). */
+  recorded: DecisionAnswer['value'][]
+  askIndex: { n: number }
+}
+
+export function evalEffect(node: EffectNode, env: EvalEnv): unknown {
+  return evalNode(node, env)
+}
+
+// TODO : make extendable
+function evalNode(node: EffectNode, env: EvalEnv): unknown {
+  switch (node.kind) {
+    case 'literal':
+      return node.value
+    case 'ident':
+      return resolveIdent(node.path, env)
+    case 'sequence': {
+      let last: unknown
+      for (const step of node.steps) last = evalNode(step, env)
+      return last
+    }
+    case 'bind': {
+      const value = evalNode(node.value, env)
+      const inner: EvalEnv = {
+        ...env,
+        bindings: { ...env.bindings, [node.name]: value },
+      }
+      return evalNode(node.then, inner)
+    }
+    case 'if': {
+      const cond = evalNode(node.condition, env)
+      if (isTruthy(cond)) return evalNode(node.then, env)
+      if (node.else) return evalNode(node.else, env)
+      return undefined
+    }
+    case 'lambda':
+      // Lambdas are values until a query primitive applies them to an item.
+      return node
+    case 'call':
+      return evalCall(node, env)
+  }
+}
+
+function evalCall(call: PrimitiveCall, env: EvalEnv): unknown {
+  const def = getPrimitive(call.name)
+  if (!def) throw new Error(`Unknown primitive "${call.name}" (run the checker first)`)
+
+  const paramNames = Object.keys(def.params)
+  const boundNodes: Record<string, EffectNode> = { ...call.args }
+  call.positional.forEach((arg, i) => {
+    const name = paramNames[i]
+    if (name && boundNodes[name] === undefined) boundNodes[name] = arg
+  })
+
+  const args: Record<string, unknown> = {}
+  for (const [name, schema] of Object.entries(def.params)) {
+    const node = boundNodes[name]
+    if (!node) {
+      if (schema.default !== undefined) args[name] = schema.default
+      continue
+    }
+    args[name] = isDeferredExpr(schema.type)
+      ? node
+      : evalNode(node, env)
+  }
+
+  const ctx = makeContext(env)
+  return def.run(ctx, args)
+}
+
+function isDeferredExpr(type: ParamType): boolean {
+  return type.kind === 'expr'
+}
+
+function makeContext(env: EvalEnv): PrimitiveContext {
+  return {
+    get state() {
+      return env.state
+    },
+    get definition() {
+      return env.definition
+    },
+    actor: env.actor,
+    emit(event) {
+      env.log.emit(event)
+    },
+    ask(request) {
+      const recorded = env.recorded[env.askIndex.n]
+      env.askIndex.n++
+      if (recorded !== undefined) {
+        return recorded
+      }
+
+      const id = `d${env.recorded.length + 1}`
+      const full: DecisionRequest = {
+        type: 'decision',
+        id,
+        player: request.player,
+        kind: request.kind,
+        prompt: request.prompt,
+      }
+      if (request.options) full.options = request.options
+      if (request.from !== undefined) full.from = request.from
+      if (request.filter !== undefined) full.filter = request.filter
+      if (request.min !== undefined) full.min = request.min
+      if (request.max !== undefined) full.max = request.max
+      if (request.range) full.range = request.range
+      env.log.emit({
+        type: 'decision_requested',
+        payload: { id: full.id, player: full.player, kind: full.kind, prompt: full.prompt },
+      })
+      throw new PauseError(full)
+    },
+    getStat(statId, playerId) {
+      return computeStat(env.state, playerId ?? env.actor, statId)
+    },
+    getRule(ruleId) {
+      const rule = env.definition.ruleDefinitions.find((r) => r.id === ruleId)
+      return rule?.default ?? 0
+    },
+    fizzle() {
+      throw new FizzleSignal()
+    },
+    random() {
+      return env.rng.random()
+    },
+    randomInt(min, max) {
+      return env.rng.randomInt(min, max)
+    },
+    eval(expr: Expression, bindings?: Record<string, unknown>) {
+      if (!bindings || Object.keys(bindings).length === 0) {
+        return evalNode(expr, env)
+      }
+      const inner: EvalEnv = {
+        ...env,
+        bindings: { ...env.bindings, ...bindings },
+      }
+      return evalNode(expr, inner)
+    },
+  }
+}
+
+function resolveIdent(path: string[], env: EvalEnv): unknown {
+  const fromBindings = lookup(env.bindings, path)
+  if (fromBindings !== undefined) return fromBindings
+
+  if (path.length === 1) {
+    const name = path[0]!
+    const entity = env.state.entities.get(name)
+    if (entity) return entity
+    return name
+  }
+
+  const head = path[0]!
+  const entity = env.state.entities.get(head)
+  if (entity) {
+    const rest = lookup(
+      { ...entity, props: entity.props } as unknown as Record<string, unknown>,
+      path.slice(1),
+    )
+    if (rest !== undefined) return rest
+  }
+
+  return path.join('.')
+}
+
+function lookup(root: unknown, path: string[]): unknown {
+  let cur: unknown = root
+  for (const key of path) {
+    if (cur === null || cur === undefined) return undefined
+    if (typeof cur !== 'object') return undefined
+    cur = (cur as Record<string, unknown>)[key]
+  }
+  return cur
+}
+
+function isTruthy(value: unknown): boolean {
+  if (value === false || value === 0 || value === '' || value === null || value === undefined) {
+    return false
+  }
+  return true
+}

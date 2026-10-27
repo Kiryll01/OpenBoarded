@@ -1,0 +1,22 @@
+{
+  "name": "@boardsmith/cli",
+  "version": "0.0.1",
+  "description": "OpenBoarded terminal client — loads packs, does not own game rules",
+  "type": "module",
+  "bin": {
+    "openboarded": "./src/play.ts"
+  },
+  "scripts": {
+    "play": "tsx src/play.ts",
+    "test": "tsx --test src/menu.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@boardsmith/core": "*"
+  },
+  "devDependencies": {
+    "typescript": "*",
+    "@types/node": "*",
+    "tsx": "*"
+  }
+}

@@ -1,0 +1,126 @@
+/**
+ * @boardsmith/core
+ *
+ * Entry point. Re-exports the public surface of the engine.
+ */
+
+import './primitives/builtins.js'
+
+// --- Types ----------------------------------------------------------------
+
+export type {
+  Entity,
+  Space,
+  Stat,
+  Rule,
+  Flow,
+  Action,
+  Effect,
+  EffectNode,
+  PrimitiveCall,
+  Identifier,
+  Lambda,
+  Window,
+  Deal,
+  Trigger,
+  Board,
+  Storyteller,
+} from './types/concepts.js'
+
+export type {
+  EntityTemplate,
+  EntityTableSource,
+  EntityTypeDefinition,
+  GameDefinition,
+  GameState,
+  PlayerView,
+  PropDefinition,
+  StatDefinition,
+} from './types/state.js'
+
+export type {
+  DecisionRequest,
+  DecisionAnswer,
+  DecisionKind,
+  DecisionOption,
+} from './types/decisions.js'
+
+export type {
+  GameEvent,
+} from './types/events.js'
+
+export type {
+  LoadDiagnostic,
+} from './types/diagnostics.js'
+
+// --- Engine ---------------------------------------------------------------
+
+export {
+  createEngine,
+  createSandbox,
+} from './engine.js'
+
+export type { Engine, EngineResult, SandboxSpec } from './engine.js'
+
+// --- Primitives (public registry) -----------------------------------------
+
+export {
+  definePrimitive,
+  getPrimitive,
+  listPrimitives,
+} from './primitives/registry.js'
+
+export { registerBuiltins } from './primitives/builtins.js'
+
+// --- Parse / check / load -------------------------------------------------
+
+export { parseEffect, parseExpression, ParseError } from './parser/index.js'
+export { checkEffect } from './checker/index.js'
+export { loadGameYaml, loadGameYamlSync, loadGameYamlText, isLoadError } from './loader.js'
+export type { LoadResult, LoadError, LoadGameOptions } from './loader.js'
+export {
+  loadYamlTable,
+  parseYamlTable,
+  rowToTemplate,
+  titleFromId,
+  TableLoadError,
+} from './table/index.js'
+export type { TableSchema, LoadTableOptions } from './table/index.js'
+export { computeStat } from './stats.js'
+export { emptyDefinition } from './definition.js'
+export { SeededRng } from './rng.js'
+export { ENGINE_VERSION } from './version.js'
+
+export { loadPack, PackError } from './pack/load.js'
+export type { LoadedPack, PackManifest } from './pack/load.js'
+export { satisfies as versionSatisfies, parseVersion } from './pack/semver.js'
+
+export {
+  BotController,
+  ScriptController,
+  drive,
+  driveSync,
+  driveUntil,
+  legalActionBot,
+} from './play/session.js'
+export type {
+  Controller,
+  DriveHooks,
+  DriveResult,
+  Playable,
+} from './play/session.js'
+
+export {
+  GeneratorGame,
+  matchOption,
+  option,
+} from './play/generator.js'
+export type {
+  GeneratorGameOptions,
+  Seat,
+  SessionState,
+} from './play/generator.js'
+
+export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
+export { adjacency, connected, longestPath } from './board/graph.js'
+export type { UndirectedEdge } from './board/graph.js'

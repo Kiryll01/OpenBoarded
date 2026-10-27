@@ -1,0 +1,47 @@
+# Court Whisper — Love Letter-like. Invented names. No Love Letter trademarks.
+# STATUS: Playable via scripts/ until the engine interprets this file.
+
+game: Court Whisper
+players: { min: 2, max: 4 }
+
+spaces:
+  deck: { type: deck, visibility: hidden }
+  burn: { type: pile, visibility: hidden }
+  hand: { per: player, visibility: owner, capacity: 2 }
+  discarded: { per: player, visibility: public }
+
+entities:
+  - type: card
+    props: { rank: 1-8 }
+
+# ranks (copies): Probe 1×5, Glance 2×2, Duel 3×2, Veil 4×2,
+# Edict 5×2, Crown 6×1, Caution 7×1, Heir 8×1
+
+rules:
+  start_hand: 1
+  burn: 1
+
+stats:
+  alive: { base: true }
+  protected: { base: false, until: next_own_turn }
+
+flow:
+  - phase: setup
+    do:
+      - shuffle(deck)
+      - move(top(deck), burn)
+      - deal(1, to: each.hand)
+  - phase: main
+    order: clockwise
+    turn:
+      when: player.alive
+      do:
+        - draw(1, deck, to: hand)
+        - bind: card
+          from: choose(hand)
+        - apply(card.effect)
+        - if: card is Heir then eliminate(self)
+
+end:
+  when: count(alive) == 1 or deck.empty
+  winner: last alive, or highest rank in hand among alive

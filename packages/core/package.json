@@ -1,0 +1,24 @@
+{
+  "name": "@boardsmith/core",
+  "version": "0.0.1",
+  "description": "Core engine: state, flow, actions, events, stats, decisions, RNG",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsx --test src/parser/expression.test.ts src/checker/check.test.ts src/events/events.test.ts src/engine.test.ts src/query.test.ts src/primitives/deck.test.ts src/pack/pack.test.ts src/play/session.test.ts src/play/generator.test.ts src/board/board.test.ts src/table/table.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "typescript": "*",
+    "@types/node": "*",
+    "tsx": "*"
+  }
+}

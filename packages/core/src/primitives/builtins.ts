@@ -1,0 +1,587 @@
+import type { EffectNode, Modifier } from '../types/concepts.js'
+import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
+import {
+  asEntityId,
+  asList,
+  asNumber,
+  asString,
+  evalOverItem,
+  isTruthy,
+  labelOf,
+  valueOf,
+} from './values.js'
+
+const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
+
+/**
+ * Built-in primitives. Idempotent so tests can import this file more than once.
+ */
+export function registerBuiltins(): void {
+  if (getPrimitive('move')) return
+
+  definePrimitive({
+    name: 'move',
+    params: {
+      entity: { type: { kind: 'entity' } },
+      to: { type: { kind: 'space' } },
+    },
+    returns: { kind: 'entity' },
+    run(ctx, args) {
+      const id = asEntityId(args['entity'])
+      const to = asString(args['to'])
+      const entity = ctx.state.entities.get(id)
+      if (!entity) throw new Error(`Unknown entity "${id}"`)
+      const from = entity.space
+      ctx.emit({
+        type: 'entity_moved',
+        payload: { entity: id, from, to },
+      })
+      return ctx.state.entities.get(id)
+    },
+  })
+
+  definePrimitive({
+    name: 'gain',
+    params: {
+      target: { type: { kind: 'entity' } },
+      stat: { type: { kind: 'stat' } },
+      amount: { type: { kind: 'number' } },
+    },
+    returns: { kind: 'number' },
+    run(ctx, args) {
+      const target = asEntityId(args['target'])
+      const stat = asString(args['stat'])
+      const amount = asNumber(args['amount'])
+      const modifier: Modifier = {
+        id: `mod_${ctx.state.modifiers.length + 1}`,
+        statId: stat,
+        target,
+        layer: 'add',
+        value: amount,
+        source: ctx.actor,
+        scope: { type: 'permanent' },
+      }
+      ctx.emit({
+        type: 'stat_modified',
+        payload: { modifier, target, stat, amount },
+      })
+      return ctx.getStat(stat, target)
+    },
+  })
+
+  definePrimitive({
+    name: 'choose',
+    params: {
+      from: { type: { kind: 'entityList' } },
+      prompt: { type: { kind: 'string' }, optional: true },
+    },
+    returns: { kind: 'entity' },
+    isPausePoint: true,
+    run(ctx, args) {
+      const from = asList(args['from'])
+      if (from.length === 0) ctx.fizzle()
+      const prompt = args['prompt'] === undefined
+        ? 'Choose one'
+        : asString(args['prompt'])
+      const picked = ctx.ask({
+        type: 'decision',
+        player: ctx.actor,
+        kind: 'chooseOne',
+        prompt,
+        options: from.map((item) => ({
+          value: valueOf(item),
+          label: labelOf(item),
+        })),
+      })
+      const match = from.find((item) => valueOf(item) === picked)
+      return match ?? picked
+    },
+  })
+
+  definePrimitive({
+    name: 'modify',
+    params: {
+      target: { type: { kind: 'entity' } },
+      stat: { type: { kind: 'stat' } },
+      value: { type: { kind: 'number' } },
+      until: { type: { kind: 'string' }, optional: true },
+    },
+    returns: { kind: 'number' },
+    run(ctx, args) {
+      const target = asEntityId(args['target'])
+      const stat = asString(args['stat'])
+      const value = asNumber(args['value'])
+      const until = args['until'] === undefined ? undefined : asString(args['until'])
+      const modifier: Modifier = {
+        id: `mod_${ctx.state.modifiers.length + 1}`,
+        statId: stat,
+        target,
+        layer: 'add',
+        value,
+        source: ctx.actor,
+        scope: until === undefined
+          ? { type: 'permanent' }
+          : { type: 'until_event', event: until },
+      }
+      ctx.emit({
+        type: 'stat_modified',
+        payload: { modifier, target, stat, value, until: until ?? null },
+      })
+      return ctx.getStat(stat, target)
+    },
+  })
+
+  definePrimitive({
+    name: 'roll',
+    params: {
+      spec: { type: { kind: 'string' } },
+    },
+    returns: { kind: 'number' },
+    run(ctx, args) {
+      const spec = asString(args['spec'])
+      const parsed = parseDice(spec)
+      const faces: number[] = []
+      let total = 0
+      for (let i = 0; i < parsed.count; i++) {
+        const face = ctx.randomInt(1, parsed.sides)
+        faces.push(face)
+        total += face
+      }
+      ctx.emit({
+        type: 'dice_rolled',
+        payload: { spec, faces, total, actor: ctx.actor },
+      })
+      return total
+    },
+  })
+
+  definePrimitive({
+    name: 'fizzle',
+    params: {},
+    returns: { kind: 'any' },
+    run(ctx) {
+      ctx.fizzle()
+    },
+  })
+
+  // --- Deck primitives (BOO-149) ---------------------------------------------
+
+  definePrimitive({
+    name: 'shuffle',
+    params: {
+      space: { type: { kind: 'space' } },
+    },
+    returns: { kind: 'space' },
+    run(ctx, args) {
+      const space = asString(args['space'])
+      shuffleSpace(ctx, space)
+      return space
+    },
+  })
+
+  definePrimitive({
+    name: 'recycle',
+    params: {
+      from: { type: { kind: 'space' } },
+      to: { type: { kind: 'space' } },
+    },
+    returns: { kind: 'space' },
+    run(ctx, args) {
+      const from = asString(args['from'])
+      const to = asString(args['to'])
+      recycleSpace(ctx, from, to)
+      return to
+    },
+  })
+
+  definePrimitive({
+    name: 'draw',
+    params: {
+      from: { type: { kind: 'space' } },
+      to: { type: { kind: 'space' } },
+      n: { type: { kind: 'number' }, optional: true, default: 1 },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const from = asString(args['from'])
+      const to = asString(args['to'])
+      const n = args['n'] === undefined ? 1 : asNumber(args['n'])
+      const drawn = drawCards(ctx, from, to, n)
+      if (n === 1) return drawn[0] ?? null
+      return drawn
+    },
+  })
+
+  definePrimitive({
+    name: 'deal',
+    params: {
+      from: { type: { kind: 'space' } },
+      toEach: { type: { kind: 'list', of: { kind: 'space' } } },
+      n: { type: { kind: 'number' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const from = asString(args['from'])
+      const destinations = asList(args['toEach']).map(asString)
+      const n = asNumber(args['n'])
+      const dealt: unknown[] = []
+      for (let i = 0; i < n; i++) {
+        for (const to of destinations) {
+          const card = drawCards(ctx, from, to, 1)[0]
+          if (card) dealt.push(card)
+        }
+      }
+      return dealt
+    },
+  })
+
+  definePrimitive({
+    name: 'reveal',
+    params: {
+      from: { type: { kind: 'space' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const from = asString(args['from'])
+      const space = ctx.state.spaces.get(from)
+      const id = space?.entities[0]
+      if (!id) return null
+      const entity = ctx.state.entities.get(id) ?? null
+      ctx.emit({
+        type: 'entity_revealed',
+        payload: { space: from, entity: id },
+      })
+      return entity
+    },
+  })
+
+  // --- Query / collection primitives (BOO-150) --------------------------------
+
+  definePrimitive({
+    name: 'eq',
+    params: {
+      left: { type: { kind: 'any' } },
+      right: { type: { kind: 'any' } },
+    },
+    returns: { kind: 'boolean' },
+    run(_ctx, args) {
+      return Object.is(args['left'], args['right'])
+        || args['left'] === args['right']
+    },
+  })
+
+  definePrimitive({
+    name: 'getStat',
+    params: {
+      target: { type: { kind: 'entity' } },
+      stat: { type: { kind: 'stat' } },
+    },
+    returns: { kind: 'number' },
+    run(ctx, args) {
+      return ctx.getStat(asString(args['stat']), asEntityId(args['target']))
+    },
+  })
+
+  definePrimitive({
+    name: 'count',
+    params: {
+      collection: { type: LIST_ANY },
+      pred: { type: { kind: 'expr' }, optional: true },
+    },
+    returns: { kind: 'number' },
+    run(ctx, args) {
+      const items = asList(args['collection'])
+      const pred = args['pred'] as EffectNode | undefined
+      if (!pred) return items.length
+      return items.filter((item) => isTruthy(evalOverItem(ctx, pred, item))).length
+    },
+  })
+
+  definePrimitive({
+    name: 'filter',
+    params: {
+      collection: { type: LIST_ANY },
+      pred: { type: { kind: 'expr' } },
+    },
+    returns: LIST_ANY,
+    run(ctx, args) {
+      const items = asList(args['collection'])
+      const pred = args['pred'] as EffectNode
+      return items.filter((item) => isTruthy(evalOverItem(ctx, pred, item)))
+    },
+  })
+
+  definePrimitive({
+    name: 'sum',
+    params: {
+      collection: { type: LIST_ANY },
+      expr: { type: { kind: 'expr' } },
+    },
+    returns: { kind: 'number' },
+    run(ctx, args) {
+      const items = asList(args['collection'])
+      const expr = args['expr'] as EffectNode
+      let total = 0
+      for (const item of items) {
+        total += asNumber(evalOverItem(ctx, expr, item))
+      }
+      return total
+    },
+  })
+
+  definePrimitive({
+    name: 'any',
+    params: {
+      collection: { type: LIST_ANY },
+      pred: { type: { kind: 'expr' } },
+    },
+    returns: { kind: 'boolean' },
+    run(ctx, args) {
+      const items = asList(args['collection'])
+      const pred = args['pred'] as EffectNode
+      return items.some((item) => isTruthy(evalOverItem(ctx, pred, item)))
+    },
+  })
+
+  definePrimitive({
+    name: 'all',
+    params: {
+      collection: { type: LIST_ANY },
+      pred: { type: { kind: 'expr' } },
+    },
+    returns: { kind: 'boolean' },
+    run(ctx, args) {
+      const items = asList(args['collection'])
+      const pred = args['pred'] as EffectNode
+      return items.every((item) => isTruthy(evalOverItem(ctx, pred, item)))
+    },
+  })
+
+  definePrimitive({
+    name: 'max_by',
+    params: {
+      collection: { type: LIST_ANY },
+      expr: { type: { kind: 'expr' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      return extremeBy(ctx, asList(args['collection']), args['expr'] as EffectNode, 'max')
+    },
+  })
+
+  definePrimitive({
+    name: 'min_by',
+    params: {
+      collection: { type: LIST_ANY },
+      expr: { type: { kind: 'expr' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      return extremeBy(ctx, asList(args['collection']), args['expr'] as EffectNode, 'min')
+    },
+  })
+
+  definePrimitive({
+    name: 'forEach',
+    params: {
+      collection: { type: LIST_ANY },
+      body: { type: { kind: 'expr' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const items = asList(args['collection'])
+      const body = args['body'] as EffectNode
+      let last: unknown
+      for (const item of items) {
+        last = evalOverItem(ctx, body, item)
+      }
+      return last
+    },
+  })
+
+  definePrimitive({
+    name: 'chooseUpTo',
+    params: {
+      n: { type: { kind: 'number' } },
+      from: { type: LIST_ANY },
+      prompt: { type: { kind: 'string' }, optional: true },
+    },
+    returns: LIST_ANY,
+    isPausePoint: true,
+    run(ctx, args) {
+      const n = Math.max(0, Math.floor(asNumber(args['n'])))
+      const from = asList(args['from'])
+      if (n === 0) return []
+      if (from.length === 0) return []
+      const max = Math.min(n, from.length)
+      const prompt = args['prompt'] === undefined
+        ? `Choose up to ${max}`
+        : asString(args['prompt'])
+      const picked = ctx.ask({
+        type: 'decision',
+        player: ctx.actor,
+        kind: 'chooseMany',
+        prompt,
+        options: from.map((item) => ({
+          value: valueOf(item),
+          label: labelOf(item),
+        })),
+        min: 0,
+        max,
+      })
+      return resolveMany(from, picked)
+    },
+  })
+
+  definePrimitive({
+    name: 'chooseMany',
+    params: {
+      from: { type: LIST_ANY },
+      min: { type: { kind: 'number' }, optional: true, default: 1 },
+      max: { type: { kind: 'number' }, optional: true },
+      prompt: { type: { kind: 'string' }, optional: true },
+    },
+    returns: LIST_ANY,
+    isPausePoint: true,
+    run(ctx, args) {
+      const from = asList(args['from'])
+      const min = Math.max(0, Math.floor(asNumber(args['min'] ?? 1)))
+      const maxRaw = args['max'] === undefined ? from.length : asNumber(args['max'])
+      const max = Math.max(min, Math.min(Math.floor(maxRaw), from.length))
+      if (from.length === 0) {
+        if (min === 0) return []
+        ctx.fizzle()
+      }
+      const prompt = args['prompt'] === undefined
+        ? `Choose ${min === max ? String(min) : `${min}–${max}`}`
+        : asString(args['prompt'])
+      const picked = ctx.ask({
+        type: 'decision',
+        player: ctx.actor,
+        kind: 'chooseMany',
+        prompt,
+        options: from.map((item) => ({
+          value: valueOf(item),
+          label: labelOf(item),
+        })),
+        min,
+        max,
+      })
+      return resolveMany(from, picked)
+    },
+  })
+}
+
+function extremeBy(
+  ctx: PrimitiveContext,
+  items: unknown[],
+  expr: EffectNode,
+  mode: 'max' | 'min',
+): unknown {
+  if (items.length === 0) return null
+  let best = items[0]
+  let bestKey = asNumber(evalOverItem(ctx, expr, best))
+  for (let i = 1; i < items.length; i++) {
+    const item = items[i]
+    const key = asNumber(evalOverItem(ctx, expr, item))
+    if (mode === 'max' ? key > bestKey : key < bestKey) {
+      best = item
+      bestKey = key
+    }
+  }
+  return best
+}
+
+function resolveMany(from: unknown[], picked: unknown): unknown[] {
+  const values = Array.isArray(picked) ? picked : [picked]
+  const out: unknown[] = []
+  for (const value of values) {
+    const match = from.find((item) => valueOf(item) === value)
+    out.push(match ?? value)
+  }
+  return out
+}
+
+function spaceOwner(ctx: PrimitiveContext, spaceId: string): string | null | undefined {
+  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
+  if (!def) return undefined
+  return def.owner
+}
+
+function refillFromOf(ctx: PrimitiveContext, spaceId: string): string | null {
+  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
+  return def?.refillFrom ?? null
+}
+
+function fisherYates(ids: string[], randomInt: (min: number, max: number) => number): string[] {
+  const a = [...ids]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(0, i)
+    const tmp = a[i]!
+    a[i] = a[j]!
+    a[j] = tmp
+  }
+  return a
+}
+
+function shuffleSpace(ctx: PrimitiveContext, spaceId: string): void {
+  const space = ctx.state.spaces.get(spaceId)
+  const ids = space ? [...space.entities] : []
+  const order = fisherYates(ids, (min, max) => ctx.randomInt(min, max))
+  ctx.emit({
+    type: 'deck_shuffled',
+    payload: { space: spaceId, order },
+  })
+}
+
+function recycleSpace(ctx: PrimitiveContext, from: string, to: string): void {
+  const source = ctx.state.spaces.get(from)
+  const ids = source ? [...source.entities] : []
+  if (ids.length === 0) return
+  for (const id of ids) {
+    ctx.emit({
+      type: 'entity_moved',
+      payload: { entity: id, from, to, owner: null },
+    })
+  }
+  shuffleSpace(ctx, to)
+}
+
+function ensureDrawable(ctx: PrimitiveContext, from: string): void {
+  const space = ctx.state.spaces.get(from)
+  if (space && space.entities.length > 0) return
+  const refill = refillFromOf(ctx, from)
+  if (!refill) return
+  const pile = ctx.state.spaces.get(refill)
+  if (!pile || pile.entities.length === 0) return
+  recycleSpace(ctx, refill, from)
+}
+
+function drawCards(
+  ctx: PrimitiveContext,
+  from: string,
+  to: string,
+  n: number,
+): unknown[] {
+  const drawn: unknown[] = []
+  const owner = spaceOwner(ctx, to)
+  for (let i = 0; i < n; i++) {
+    ensureDrawable(ctx, from)
+    const space = ctx.state.spaces.get(from)
+    const id = space?.entities[0]
+    if (!id) break
+    const payload: Record<string, unknown> = { entity: id, from, to }
+    if (owner !== undefined) payload['owner'] = owner
+    ctx.emit({ type: 'entity_moved', payload })
+    drawn.push(ctx.state.entities.get(id) ?? id)
+  }
+  return drawn
+}
+
+function parseDice(spec: string): { count: number; sides: number } {
+  const m = /^(\d+)d(\d+)$/i.exec(spec.trim())
+  if (!m) throw new Error(`Invalid dice spec "${spec}". Expected NdM, e.g. 2d6.`)
+  return { count: Number(m[1]), sides: Number(m[2]) }
+}
+
+registerBuiltins()
