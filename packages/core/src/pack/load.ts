@@ -1,14 +1,17 @@
 /**
  * Load a game pack from a directory (D26).
  * Reads pack.yaml, checks the engine range, resolves entry and script paths.
- * Does not execute pack scripts — the CLI/runtime imports those.
+ * `loadPack` does not execute pack scripts.
+ * `runPackScripts` executes them in a sandbox (BOO-165).
  */
 
 import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { ENGINE_VERSION } from '../version.js'
 import { satisfies } from './semver.js'
+import { buildSandboxContext } from '../sandbox/api.js'
 
 export class PackError extends Error {
   constructor(message: string) {
@@ -62,6 +65,39 @@ export function loadPack(packDir: string, engineVersion = ENGINE_VERSION): Loade
     manifest,
     entryPath: path.join(dir, manifest.entry),
     scriptPaths: manifest.scripts.map((s) => path.join(dir, s)),
+  }
+}
+
+/**
+ * Execute the `scripts:` entries from a loaded pack inside a sandbox.
+ *
+ * Each script runs in a fresh Node.js vm context that exposes only the
+ * documented pack API (`definePrimitive`, read-only state accessors, `onEvent`).
+ * Scripts cannot use `import`, `require`, or any engine-internal reference —
+ * those identifiers simply do not exist in the context, so any attempt throws
+ * a clear ReferenceError wrapped in a PackError.
+ *
+ * TypeScript scripts (.ts) are read as raw source.  Callers that need
+ * TypeScript compilation should transpile first and pass the compiled output;
+ * for this milestone only plain-JS script bodies are supported in the sandbox.
+ */
+export function runPackScripts(pack: LoadedPack): void {
+  const context = buildSandboxContext()
+  const sandbox = vm.createContext(context)
+
+  for (const scriptPath of pack.scriptPaths) {
+    let source: string
+    try {
+      source = readFileSync(scriptPath, 'utf8')
+    } catch {
+      throw new PackError(`Cannot read script: ${scriptPath}`)
+    }
+    try {
+      vm.runInContext(source, sandbox, { timeout: 5000, filename: scriptPath })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      throw new PackError(`Script "${scriptPath}" failed in sandbox: ${message}`)
+    }
   }
 }
 
