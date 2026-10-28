@@ -1,0 +1,500 @@
+/**
+ * Flow interpreter: game → round → turn → step (+ named subflows).
+ * Drives `choose` among legal step options / effect pauses via DecisionRequest.
+ * Does not implement windows or deals.
+ */
+
+import './primitives.js'
+import { createEngine, type Engine, type EngineResult } from '../engine.js'
+import { matchOption, option, type Seat } from '../play/generator.js'
+import type { DriveResult, Playable } from '../play/session.js'
+import type { Action, Effect, Expression, Phase, Step, SubflowDefinition } from '../types/concepts.js'
+import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
+import type { GameDefinition, PlayerView } from '../types/state.js'
+import { evalEffect } from '../interpreter/eval.js'
+import { EventLog } from '../events/log.js'
+import { SeededRng } from '../rng.js'
+
+export interface FlowGameOptions {
+  definition: GameDefinition
+  seed: string
+  players: Seat[]
+  /** Optional bindings available to step effects (board helpers, etc.). */
+  bindings?: Record<string, unknown>
+}
+
+type PendingKind =
+  | { kind: 'engine' }
+  | { kind: 'options'; step: Step; legal: Action[]; request: DecisionRequest }
+
+export class FlowGame implements Playable<PlayerView> {
+  readonly definition: GameDefinition
+  readonly players: Seat[]
+  readonly log: string[] = []
+  private readonly engine: Engine
+  private readonly seed: string
+  private readonly initialBindings: Record<string, unknown>
+  private phaseIndex = 0
+  private setupDone = false
+  private pending: PendingKind | null = null
+  private decisionSeq = 0
+  private started = false
+  /** Mirror of engine bindings for `when` evaluation. */
+  private bindings: Record<string, unknown>
+  /** Step whose `do` is in flight (engine pause). */
+  private activeStep: Step | null = null
+
+  constructor(opts: FlowGameOptions) {
+    if (opts.players.length < 1) throw new Error('Need at least one player')
+    this.definition = opts.definition
+    this.players = opts.players
+    this.seed = opts.seed
+    this.initialBindings = { ...(opts.bindings ?? {}) }
+    this.bindings = { ...this.initialBindings }
+    this.engine = createEngine(opts.definition)
+  }
+
+  /** Expose bindings for pack helpers / tests. */
+  setBinding(name: string, value: unknown): void {
+    this.bindings[name] = value
+    this.engine.setBinding(name, value)
+  }
+
+  get engineRef(): Engine {
+    return this.engine
+  }
+
+  start(): DriveResult {
+    this.engine.startGame(
+      this.players.map((p) => ({ id: p.id, name: p.name })),
+      this.seed,
+    )
+    this.bindings = { ...this.initialBindings }
+    for (const [k, v] of Object.entries(this.bindings)) {
+      this.engine.setBinding(k, v)
+    }
+    this.started = true
+    this.phaseIndex = 0
+    this.setupDone = false
+    this.pending = null
+    this.activeStep = null
+    this.decisionSeq = 0
+    this.initFlowState()
+    this.note(`Flow start: ${this.definition.name}`)
+    return this.pump()
+  }
+
+  submit(answer: DecisionAnswer | unknown): DriveResult {
+    if (!this.started) throw new Error('Game has not started')
+    if (!this.pending) throw new Error('No pending decision')
+
+    if (this.pending.kind === 'engine') {
+      const value = isAnswer(answer) ? answer : toAnswer(this.engine.getState().pendingDecision, answer)
+      const result = this.engine.submitAnswer(value)
+      this.appendEngineLog(result)
+      if (result.pendingDecision) {
+        this.pending = { kind: 'engine' }
+        return this.result(result.pendingDecision)
+      }
+      this.pending = null
+      if (this.engine.getState().ended) return this.result(null)
+      const step = this.activeStep
+      this.activeStep = null
+      if (this.engine.getState().flowState.subflow) {
+        // Parent step resumes after subflow; do not advance yet.
+        return this.pump()
+      }
+      if (step) this.finishStep(step)
+      return this.pump()
+    }
+
+    // Option choose
+    const { legal, request, step } = this.pending
+    const raw = isAnswer(answer) ? answer.value : answer
+    if (isAnswer(answer)) {
+      if (answer.id !== request.id) {
+        throw new Error(`Answer id "${answer.id}" does not match pending "${request.id}"`)
+      }
+      if (answer.player !== request.player) {
+        throw new Error(`Answer player "${answer.player}" does not match pending "${request.player}"`)
+      }
+    }
+    const matched = matchOption(
+      (request.options ?? []).filter((o) => !o.disabled),
+      raw,
+    )
+    if (!matched) {
+      return this.result(request)
+    }
+    const actionId = String(matched.value)
+    const action = legal.find((a) => a.id === actionId)
+    this.pending = null
+    this.note(`${this.activePlayerName()} chooses ${actionId}`)
+    if (action?.effect) {
+      this.activeStep = step
+      const run = this.runEffect(action.effect)
+      if (run.pendingDecision) {
+        this.pending = { kind: 'engine' }
+        return this.result(run.pendingDecision)
+      }
+      this.activeStep = null
+      if (this.engine.getState().ended) return this.result(null)
+      if (this.engine.getState().flowState.subflow) {
+        return this.pump()
+      }
+    }
+    this.finishStep(step)
+    return this.pump()
+  }
+
+  view(playerId: string): PlayerView {
+    return this.engine.getView(playerId)
+  }
+
+  /** Test helper: current flow cursor. */
+  get flowState() {
+    return this.engine.getState().flowState
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pump
+  // ---------------------------------------------------------------------------
+
+  private pump(): DriveResult {
+    while (!this.engine.getState().ended) {
+      if (this.pending) {
+        return this.result(
+          this.pending.kind === 'engine'
+            ? this.engine.getState().pendingDecision
+            : this.pending.request,
+        )
+      }
+
+      const state = this.engine.getState()
+      if (state.flowState.subflow) {
+        const cont = this.runSubflowStep()
+        if (cont) return cont
+        continue
+      }
+
+      if (!this.setupDone) {
+        const cont = this.runSetupPhases()
+        if (cont) return cont
+        this.setupDone = true
+        this.enterFirstTurnPhase()
+        continue
+      }
+
+      const phase = this.currentPhase()
+      if (!phase) {
+        // No more phases — stop without a winner unless already ended.
+        this.engine.getState().ended = true
+        break
+      }
+
+      if (phase.steps.length === 0) {
+        this.advancePhase()
+        continue
+      }
+
+      const step = phase.steps[state.flowState.stepIndex]
+      if (!step) {
+        this.advanceTurn()
+        continue
+      }
+
+      const cont = this.runStep(step)
+      if (cont) return cont
+    }
+    return this.result(null)
+  }
+
+  private runSetupPhases(): DriveResult | null {
+    while (this.phaseIndex < this.definition.flow.phases.length) {
+      const phase = this.definition.flow.phases[this.phaseIndex]!
+      if (phase.steps.length > 0) return null
+      this.syncPhase(phase)
+      if (phase.do) {
+        const run = this.runEffect(phase.do, this.players[0]?.id ?? '')
+        if (run.pendingDecision) {
+          this.pending = { kind: 'engine' }
+          return this.result(run.pendingDecision)
+        }
+        if (this.engine.getState().ended) return this.result(null)
+      }
+      this.phaseIndex += 1
+    }
+    return null
+  }
+
+  private enterFirstTurnPhase(): void {
+    // Leave phaseIndex on the first phase that has turn steps (or past end).
+    while (
+      this.phaseIndex < this.definition.flow.phases.length &&
+      this.definition.flow.phases[this.phaseIndex]!.steps.length === 0
+    ) {
+      this.phaseIndex += 1
+    }
+    const phase = this.currentPhase()
+    if (!phase) return
+    this.syncPhase(phase)
+    const fs = this.engine.getState().flowState
+    fs.direction = initialDirection(phase.order)
+    fs.activePlayer = this.players[0]?.id ?? ''
+    fs.stepIndex = 0
+    fs.round = 1
+    fs.turn = 1
+    this.note(`Phase ${phase.id}; ${this.activePlayerName()}'s turn`)
+  }
+
+  private runStep(step: Step): DriveResult | null {
+    const fs = this.engine.getState().flowState
+    const actor = fs.activePlayer
+    this.engine.setBinding('current_player', actor)
+
+    if (step.when && !this.isTruthy(this.evalExpr(step.when, actor))) {
+      this.finishStep(step)
+      return null
+    }
+
+    this.note(`Step ${step.id}`)
+
+    if (step.options.length > 0) {
+      const legal = step.options.filter((action) => {
+        if (!action.when) return true
+        return this.isTruthy(this.evalExpr(action.when, actor))
+      })
+      if (legal.length === 0) {
+        this.finishStep(step)
+        return null
+      }
+      if (legal.length === 1 && step.do === null) {
+        // Single legal option with no separate do — auto-pick? Prefer ask for consistency
+        // with DecisionRequest protocol (always pause when options exist).
+      }
+      const id = `d${++this.decisionSeq}`
+      const request: DecisionRequest = {
+        type: 'decision',
+        id,
+        player: actor,
+        kind: 'chooseOne',
+        prompt: `${this.activePlayerName()}: ${step.id}`,
+        options: legal.map((a) => option(a.id, a.id)),
+      }
+      this.pending = { kind: 'options', step, legal, request }
+      return this.result(request)
+    }
+
+    if (step.do) {
+      this.activeStep = step
+      const run = this.runEffect(step.do, actor)
+      if (run.pendingDecision) {
+        this.pending = { kind: 'engine' }
+        return this.result(run.pendingDecision)
+      }
+      this.activeStep = null
+      if (this.engine.getState().ended) return this.result(null)
+      if (this.engine.getState().flowState.subflow) {
+        return null
+      }
+      this.finishStep(step)
+      return null
+    }
+
+    this.finishStep(step)
+    return null
+  }
+
+  private runSubflowStep(): DriveResult | null {
+    const fs = this.engine.getState().flowState
+    const sub = fs.subflow
+    if (!sub) return null
+    const def = this.definition.subflows[sub.id]
+    if (!def) {
+      this.note(`Unknown subflow "${sub.id}" — ending it`)
+      this.endSubflow()
+      return null
+    }
+    for (const [k, v] of Object.entries(sub.args)) {
+      this.engine.setBinding(k, v)
+    }
+    const step = def.steps[sub.stepIndex]
+    if (!step) {
+      this.endSubflow()
+      return null
+    }
+    const cont = this.runStep(step)
+    return cont
+  }
+
+  private finishStep(step: Step): void {
+    void step
+    const fs = this.engine.getState().flowState
+    if (fs.subflow) {
+      fs.subflow.stepIndex += 1
+      const def = this.definition.subflows[fs.subflow.id]
+      if (!def || fs.subflow.stepIndex >= def.steps.length) {
+        this.endSubflow()
+      }
+      return
+    }
+    fs.stepIndex += 1
+  }
+
+  private endSubflow(): void {
+    const fs = this.engine.getState().flowState
+    const sub = fs.subflow
+    if (!sub) return
+    const resume = sub.resumeStepIndex
+    fs.subflow = null
+    this.note(`Subflow ended; resume step ${resume}`)
+    // Resume at the step after the one that started the subflow.
+    fs.stepIndex = resume + 1
+  }
+
+  private advanceTurn(): void {
+    const fs = this.engine.getState().flowState
+    const n = this.players.length
+    if (n === 0) return
+    const phase = this.currentPhase()
+    let idx = this.players.findIndex((p) => p.id === fs.activePlayer)
+    if (idx < 0) idx = 0
+    const skip = Math.max(0, fs.skips)
+    fs.skips = 0
+    const steps = 1 + skip
+    const dir = fs.direction === 0 ? 1 : fs.direction
+    idx = ((idx + dir * steps) % n + n) % n
+    fs.activePlayer = this.players[idx]!.id
+    fs.stepIndex = 0
+    fs.turn += 1
+    if (idx === 0 && dir > 0) fs.round += 1
+    if (idx === n - 1 && dir < 0) fs.round += 1
+    this.engine.setBinding('current_player', fs.activePlayer)
+    this.note(`Turn ${fs.turn}: ${this.activePlayerName()}`)
+    void phase
+  }
+
+  private advancePhase(): void {
+    this.phaseIndex += 1
+    const phase = this.currentPhase()
+    if (!phase) return
+    this.syncPhase(phase)
+    const fs = this.engine.getState().flowState
+    fs.direction = initialDirection(phase.order)
+    fs.stepIndex = 0
+    fs.activePlayer = this.players[0]?.id ?? ''
+  }
+
+  private currentPhase(): Phase | undefined {
+    return this.definition.flow.phases[this.phaseIndex]
+  }
+
+  private syncPhase(phase: Phase): void {
+    this.engine.getState().flowState.phase = phase.id
+  }
+
+  private initFlowState(): void {
+    const fs = this.engine.getState().flowState
+    fs.phase = this.definition.flow.phases[0]?.id ?? 'main'
+    fs.round = 1
+    fs.turn = 1
+    fs.activePlayer = this.players[0]?.id ?? ''
+    fs.stepIndex = 0
+    fs.direction = 1
+    fs.skips = 0
+    fs.subflow = null
+  }
+
+  private runEffect(effect: Effect, actor?: string): EngineResult {
+    const who = actor ?? this.engine.getState().flowState.activePlayer
+    this.setBinding('current_player', who)
+    const result = this.engine.runEffect(effect, who)
+    this.appendEngineLog(result)
+    return result
+  }
+
+  private evalExpr(expr: Expression, actor: string): unknown {
+    const state = this.engine.getState()
+    try {
+      return evalEffect(expr, {
+        state,
+        definition: this.definition,
+        actor,
+        bindings: {
+          ...this.bindings,
+          current_player: actor,
+        },
+        log: new EventLog(state),
+        rng: new SeededRng(state.seed),
+        recorded: [],
+        askIndex: { n: 0 },
+      })
+    } catch {
+      return false
+    }
+  }
+
+  private isTruthy(value: unknown): boolean {
+    if (value === false || value === 0 || value === '' || value === null || value === undefined) {
+      return false
+    }
+    return true
+  }
+
+  private activePlayerName(): string {
+    const id = this.engine.getState().flowState.activePlayer
+    return this.players.find((p) => p.id === id)?.name ?? id
+  }
+
+  private note(line: string): void {
+    this.log.push(line)
+  }
+
+  private appendEngineLog(result: EngineResult): void {
+    for (const ev of result.events) {
+      if (ev.type === 'game_ended') {
+        const winner = ev.payload['winner']
+        if (typeof winner === 'string' && winner) {
+          const name = this.players.find((p) => p.id === winner)?.name ?? winner
+          this.note(`${name} wins.`)
+        } else {
+          this.note('Draw.')
+        }
+      }
+      if (ev.type === 'subflow_started') {
+        this.note(`Subflow ${String(ev.payload['name'] ?? '')} started`)
+      }
+    }
+  }
+
+  private result(pendingDecision: DecisionRequest | null): DriveResult {
+    const state = this.engine.getState()
+    return {
+      pendingDecision,
+      ended: state.ended,
+      winner: state.winner,
+      log: this.log,
+    }
+  }
+}
+
+function initialDirection(order: Phase['order']): number {
+  if (order === 'counter_clockwise') return -1
+  return 1
+}
+
+function isAnswer(v: unknown): v is DecisionAnswer {
+  return Boolean(v && typeof v === 'object' && (v as DecisionAnswer).type === 'answer')
+}
+
+function toAnswer(pending: DecisionRequest | null, value: unknown): DecisionAnswer {
+  if (!pending) throw new Error('No pending decision')
+  return { type: 'answer', id: pending.id, player: pending.player, value }
+}
+
+/** Convenience: create a FlowGame from a loaded definition. */
+export function createFlowGame(opts: FlowGameOptions): FlowGame {
+  return new FlowGame(opts)
+}
+
+export type { SubflowDefinition }

@@ -26,8 +26,6 @@ export function parseEffect(source: string): EffectNode {
 
 function looksLikeYaml(s: string): boolean {
   if (s.startsWith('- ') || s.startsWith('-\n') || s.startsWith('-')) {
-    // A leading dash might still be a negative number in an expression;
-    // YAML lists always have a newline or a space after `-`.
     if (s.startsWith('- ') || s.startsWith('-\n') || s.startsWith('---')) return true
   }
   if (s.includes('\n') && /^(bind|if|then|else|from|do|condition|effect):/m.test(s)) {
@@ -45,16 +43,20 @@ export function yamlToEffect(doc: unknown): EffectNode {
     return { kind: 'literal', value: doc }
   }
   if (Array.isArray(doc)) {
-    return { kind: 'sequence', steps: doc.map(yamlToEffect) }
+    return desugarBindSequence(doc.map(yamlToEffect))
   }
   if (typeof doc === 'object') {
     const o = doc as Record<string, unknown>
     if ('bind' in o) {
+      const hasThen = Object.prototype.hasOwnProperty.call(o, 'then')
+        || Object.prototype.hasOwnProperty.call(o, 'do')
       return {
         kind: 'bind',
         name: String(o['bind']),
         value: yamlToEffect(o['from']),
-        then: yamlToEffect(o['then'] ?? o['do']),
+        then: hasThen
+          ? yamlToEffect(o['then'] ?? o['do'])
+          : { kind: 'sequence', steps: [] },
       }
     }
     if ('condition' in o && 'then' in o) {
@@ -74,4 +76,28 @@ export function yamlToEffect(doc: unknown): EffectNode {
     throw new ParseError('unrecognized YAML effect mapping', 1, 1)
   }
   throw new ParseError(`unrecognized YAML effect (${typeof doc})`, 1, 1)
+}
+
+function desugarBindSequence(steps: EffectNode[]): EffectNode {
+  if (steps.length === 0) return { kind: 'sequence', steps: [] }
+  const out: EffectNode[] = []
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]!
+    if (step.kind === 'bind' && isOpenBind(step.then)) {
+      const rest = desugarBindSequence(steps.slice(i + 1))
+      out.push({
+        kind: 'bind',
+        name: step.name,
+        value: step.value,
+        then: rest,
+      })
+      break
+    }
+    out.push(step)
+  }
+  return out.length === 1 ? out[0]! : { kind: 'sequence', steps: out }
+}
+
+function isOpenBind(then: EffectNode): boolean {
+  return then.kind === 'sequence' && then.steps.length === 0
 }

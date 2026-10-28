@@ -14,6 +14,9 @@ export type {
   Stat,
   Rule,
   Flow,
+  Phase,
+  Step,
+  SubflowDefinition,
   Action,
   Effect,
   EffectNode,
@@ -128,6 +131,9 @@ export type {
   Seat,
   SessionState,
 } from './play/generator.js'
+
+export { FlowGame, createFlowGame, parseFlowSection, parseSubflowsSection, loadFlowGameYamlText, attachFlow } from './flow/index.js'
+export type { FlowGameOptions } from './flow/index.js'
 
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
 export { adjacency, connected, longestPath } from './board/graph.js'

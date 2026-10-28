@@ -5,7 +5,18 @@
  * each client actually receives (hidden information removed).
  */
 
-import type { Entity, Space, Rule, Modifier, Window, Deal, Trigger, Board, Storyteller } from './concepts.js'
+import type {
+  Entity,
+  Space,
+  Rule,
+  Modifier,
+  Window,
+  Deal,
+  Trigger,
+  Board,
+  Storyteller,
+  SubflowDefinition,
+} from './concepts.js'
 import type { GameEvent, DecisionLogEntry } from './events.js'
 import type { DecisionRequest } from './decisions.js'
 
@@ -30,6 +41,8 @@ export interface GameDefinition {
   ruleDefinitions: Rule[]
   // The top-level flow
   flow: import('./concepts.js').Flow
+  // Named subflows started via `start(subflow, name, …)`
+  subflows: Record<string, SubflowDefinition>
   // Named windows
   windowDefinitions: Window[]
   // Named deal templates
@@ -153,9 +166,14 @@ export interface RuleOverride {
 
 export interface FlowState {
   phase: string
+  round: number         // round counter (full cycle of seats)
   turn: number          // absolute turn counter since game start
   activePlayer: string  // player id, or 'all' for simultaneous steps
   stepIndex: number
+  /** +1 clockwise, −1 counter-clockwise. Mutable (Hue reverse). */
+  direction: number
+  /** Pending seats to skip on the next advance (Hue skip / +2). */
+  skips: number
   subflow: SubflowState | null
 }
 
@@ -163,6 +181,8 @@ export interface SubflowState {
   id: string
   args: Record<string, unknown>
   stepIndex: number
+  /** Parent step index to resume after the subflow ends. */
+  resumeStepIndex: number
 }
 
 export interface ActiveWindow {

@@ -304,9 +304,12 @@ class EngineImpl implements Engine {
       ruleOverrides: [],
       flowState: {
         phase: 'main',
+        round: 1,
         turn: 1,
         activePlayer: '',
         stepIndex: 0,
+        direction: 1,
+        skips: 0,
         subflow: null,
       },
       openWindows: [],

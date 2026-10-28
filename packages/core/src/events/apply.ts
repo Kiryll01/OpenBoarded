@@ -53,8 +53,8 @@ const knownEventStrategies: Record<KnownEventType, EventStrategy> = {
   turn_ended: ignoreEvent,
   step_started: ignoreEvent,
   step_ended: ignoreEvent,
-  subflow_started: ignoreEvent,
-  subflow_ended: ignoreEvent,
+  subflow_started: applySubflowStarted,
+  subflow_ended: applySubflowEnded,
   window_opened: ignoreEvent,
   window_closed: ignoreEvent,
 }
@@ -129,6 +129,23 @@ function applyStatModified(state: GameState, payload: EventPayload): void {
 function applyGameEnded(state: GameState, payload: EventPayload): void {
   state.ended = true
   state.winner = typeof payload['winner'] === 'string' ? payload['winner'] : null
+}
+
+function applySubflowStarted(state: GameState, payload: EventPayload): void {
+  const name = String(payload['name'] ?? '')
+  const args = (payload['args'] as Record<string, unknown> | undefined) ?? {}
+  const resumeStepIndex =
+    typeof payload['resumeStepIndex'] === 'number' ? payload['resumeStepIndex'] : 0
+  state.flowState.subflow = {
+    id: name,
+    args: { ...args },
+    stepIndex: 0,
+    resumeStepIndex,
+  }
+}
+
+function applySubflowEnded(state: GameState, _payload: EventPayload): void {
+  state.flowState.subflow = null
 }
 
 function expireModifiers(state: GameState, eventName: string): void {

@@ -30,10 +30,21 @@ export function cloneState(state: GameState): GameState {
     modifiers: state.modifiers.map((m) => ({ ...m, scope: { ...m.scope } })),
     ruleOverrides: state.ruleOverrides.map((r) => ({ ...r })),
     flowState: {
-      ...state.flowState,
+      phase: state.flowState.phase,
+      round: state.flowState.round,
+      turn: state.flowState.turn,
+      activePlayer: state.flowState.activePlayer,
+      stepIndex: state.flowState.stepIndex,
+      direction: state.flowState.direction,
+      skips: state.flowState.skips,
       subflow: state.flowState.subflow === null
         ? null
-        : { ...state.flowState.subflow, args: { ...state.flowState.subflow.args } },
+        : {
+            id: state.flowState.subflow.id,
+            args: { ...state.flowState.subflow.args },
+            stepIndex: state.flowState.subflow.stepIndex,
+            resumeStepIndex: state.flowState.subflow.resumeStepIndex,
+          },
     },
     openWindows: state.openWindows.map((w) => ({
       ...w,

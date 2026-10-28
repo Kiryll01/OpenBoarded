@@ -102,15 +102,21 @@ function checkCall(call: PrimitiveCall, ctx: EffectCheckContext): ParamType {
       return
     }
     if (Object.prototype.hasOwnProperty.call(bound, name)) {
-      ctx.diagnostics.push({
-        severity: 'error',
-        file: ctx.file,
-        message: `Argument "${name}" supplied twice to "${call.name}".`,
-      })
+      // Re-checking an AST that already had positionals folded into args.
+      if (bound[name] !== arg) {
+        ctx.diagnostics.push({
+          severity: 'error',
+          file: ctx.file,
+          message: `Argument "${name}" supplied twice to "${call.name}".`,
+        })
+      }
+    } else {
+      bound[name] = arg
     }
-    bound[name] = arg
   })
   call.args = bound
+  // Interpreter uses named args only; clear so a later checkEffect is idempotent.
+  call.positional = []
 
   for (const [name, schema] of Object.entries(def.params)) {
     const arg = bound[name]
@@ -139,6 +145,8 @@ function checkCall(call: PrimitiveCall, ctx: EffectCheckContext): ParamType {
 
   for (const name of Object.keys(bound)) {
     if (!(name in def.params)) {
+      // `start(subflow, name, …)` accepts arbitrary named subflow args.
+      if (call.name === 'start') continue
       const suggestion = didYouMean(name, paramNames)
       const diagnostic: LoadDiagnostic = {
         severity: 'error',

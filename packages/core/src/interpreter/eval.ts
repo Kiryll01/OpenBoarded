@@ -73,6 +73,12 @@ function evalCall(call: PrimitiveCall, env: EvalEnv): unknown {
       ? node
       : evalNode(node, env)
   }
+  // Pass through undeclared named args (e.g. start(subflow, combat, monster: …)).
+  for (const [name, node] of Object.entries(boundNodes)) {
+    if (Object.prototype.hasOwnProperty.call(args, name)) continue
+    if (Object.prototype.hasOwnProperty.call(def.params, name)) continue
+    args[name] = evalNode(node, env)
+  }
 
   const ctx = makeContext(env)
   return def.run(ctx, args)

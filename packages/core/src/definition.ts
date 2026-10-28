@@ -12,6 +12,7 @@ export function emptyDefinition(overrides: Partial<GameDefinition> = {}): GameDe
     statDefinitions: overrides.statDefinitions ?? [],
     ruleDefinitions: overrides.ruleDefinitions ?? [],
     flow: overrides.flow ?? { phases: [] },
+    subflows: overrides.subflows ?? {},
     windowDefinitions: overrides.windowDefinitions ?? [],
     dealDefinitions: overrides.dealDefinitions ?? [],
     setup: overrides.setup ?? { kind: 'sequence', steps: [] },

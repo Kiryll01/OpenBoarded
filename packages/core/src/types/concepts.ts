@@ -107,7 +107,7 @@ export interface RuleOverride {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Flow — hierarchical state machine
+// 5. Flow — hierarchical state machine (game → round → turn → step + subflows)
 // ---------------------------------------------------------------------------
 
 export interface Flow {
@@ -118,16 +118,27 @@ export interface Flow {
 export interface Phase {
   id: string
   order: TurnOrder
+  /** Phase-level setup effect (no seats). Used by setup phases. */
+  do: Effect | null
+  /** Turn steps from YAML `turn:` — empty for setup-only phases. */
   steps: Step[]
 }
 
 export interface Step {
   id: string
   type: StepType
+  /** Skip this step when the expression is false. */
+  when: Expression | null
   // The effect to run when this step starts, if any.
   do: Effect | null
-  // Sub-choices or options shown to the player.
+  // Named legal actions; the interpreter `choose`s among those that pass `when`.
   options: Action[]
+}
+
+/** Named subflow body, started via `start(subflow, name, …)`. */
+export interface SubflowDefinition {
+  id: string
+  steps: Step[]
 }
 
 export type StepType =
@@ -141,6 +152,7 @@ export type TurnOrder =
   | 'snake'          // 1→N then N→1, used in setup phases
   | 'initiative'     // sorted by a stat each round
   | 'simultaneous'   // all players at once
+  | 'alternating'    // alias of clockwise (common in 2p YAML)
 
 // ---------------------------------------------------------------------------
 // 6. Action — something a player can do
@@ -151,7 +163,7 @@ export interface Action {
   timing: string       // name of the window where this can be played, or 'always'
   when: Expression | null   // additional condition expression
   cost: Effect | null        // what the player pays to take this action
-  effect: Effect             // what happens
+  effect: Effect | null      // what happens (null = pass / no-op)
   // Opt-in undo (DECISIONS.md D18). Default false: the action cannot be undone.
   undoable?: boolean
 }
