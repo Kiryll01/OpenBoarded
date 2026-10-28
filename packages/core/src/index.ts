@@ -107,7 +107,7 @@ export {
   TableLoadError,
 } from './table/index.js'
 export type { TableSchema, LoadTableOptions } from './table/index.js'
-export { computeStat } from './stats.js'
+export { computeStat, getStat, applyEntityModifiers, removeEntityModifiers } from './stats.js'
 export { emptyDefinition } from './definition.js'
 export { SeededRng } from './rng.js'
 export { ENGINE_VERSION } from './version.js'
