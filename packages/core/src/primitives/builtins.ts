@@ -13,6 +13,7 @@ import {
   labelOf,
   valueOf,
 } from './values.js'
+import { registerCostPrimitives } from './cost.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -706,3 +707,4 @@ function parseDice(spec: string): { count: number; sides: number } {
 }
 
 registerBuiltins()
+registerCostPrimitives()
