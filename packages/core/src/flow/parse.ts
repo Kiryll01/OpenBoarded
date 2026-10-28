@@ -213,7 +213,8 @@ function parseAction(
     cost = parseEffectNode(o['cost'], `${at}.cost`, diagnostics)
   }
   const timing = typeof o['timing'] === 'string' ? o['timing'] : 'always'
-  return { id, timing, when, cost, effect }
+  const undoable = o['undo'] === true || o['undoable'] === true
+  return { id, timing, when, cost, effect, ...(undoable ? { undoable: true } : {}) }
 }
 
 function parseEffectNode(
