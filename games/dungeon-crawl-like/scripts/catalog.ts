@@ -64,66 +64,56 @@ function toCardTemplate(t: EntityTemplate): CardTemplate {
   }
 }
 
+const cardSummaries: Record<CardType, (t: CardTemplate) => string> = {
+  monster(t) {
+    const vs = t.vs.map((v) => `+${v.bonus} vs ${v.race ?? v.class}`).join(', ')
+    const extra = vs ? ` · ${vs}` : ''
+    return `monster ${t.level} · ${t.treasures} treasure · ${t.levels} level${extra}`
+  },
+  curse: (t) => `curse · ${effectText(t.effect)}`,
+  class: (t) => `class · ${t.extras.join(', ') || 'identity'}`,
+  race: (t) => `race · ${t.extras.join(', ') || 'identity'}`,
+  wandering_monster: () => 'add a monster from hand to combat',
+  enhancer(t) {
+    const bits = []
+    if (t.bonus) bits.push(`monster +${t.bonus}`)
+    if (t.treasureMult > 1) bits.push(`×${t.treasureMult} treasure`)
+    return bits.join(' · ') || 'enhancer'
+  },
+  item(t) {
+    const slot = t.slot === 'none' ? 'trinket' : t.slot === 'hands' ? `${t.hands}h` : t.slot
+    const flee = t.flee ? ` · flee +${t.flee}` : ''
+    const big = t.big ? ' · BIG' : ''
+    return `item +${t.bonus}${flee} · ${slot} · ${t.value}g${big}`
+  },
+  one_shot: (t) => `one-shot · ${effectText(t.effect)}`,
+  go_up_a_level: () => 'gain 1 level (not the winning level)',
+}
+
 export function summarize(t: CardTemplate): string {
-  switch (t.type) {
-    case 'monster': {
-      const vs = t.vs.map((v) => `+${v.bonus} vs ${v.race ?? v.class}`).join(', ')
-      const extra = vs ? ` · ${vs}` : ''
-      return `monster ${t.level} · ${t.treasures} treasure · ${t.levels} level${extra}`
-    }
-    case 'curse':
-      return `curse · ${effectText(t.effect)}`
-    case 'class':
-      return `class · ${t.extras.join(', ') || 'identity'}`
-    case 'race':
-      return `race · ${t.extras.join(', ') || 'identity'}`
-    case 'wandering_monster':
-      return 'add a monster from hand to combat'
-    case 'enhancer': {
-      const bits = []
-      if (t.bonus) bits.push(`monster +${t.bonus}`)
-      if (t.treasureMult > 1) bits.push(`×${t.treasureMult} treasure`)
-      return bits.join(' · ') || 'enhancer'
-    }
-    case 'item': {
-      const slot = t.slot === 'none' ? 'trinket' : t.slot === 'hands' ? `${t.hands}h` : t.slot
-      const flee = t.flee ? ` · flee +${t.flee}` : ''
-      const big = t.big ? ' · BIG' : ''
-      return `item +${t.bonus}${flee} · ${slot} · ${t.value}g${big}`
-    }
-    case 'one_shot':
-      return `one-shot · ${effectText(t.effect)}`
-    case 'go_up_a_level':
-      return 'gain 1 level (not the winning level)'
-  }
+  const summarizeCard = cardSummaries[t.type]
+  return summarizeCard ? summarizeCard(t) : t.type
+}
+
+const effectTextByType: {
+  [K in CardEffect['type']]: (effect: Extract<CardEffect, { type: K }>) => string
+} = {
+  lose_levels: (effect) => `lose ${effect.n} level${effect.n === 1 ? '' : 's'}`,
+  gain_level: (effect) => `gain ${effect.n} level`,
+  discard_cards: (effect) => `discard ${effect.n}`,
+  lose_item: () => 'lose highest-value item',
+  lose_slot: (effect) => `lose ${effect.slot}`,
+  lose_class: () => 'lose class',
+  lose_race: () => 'lose race',
+  lose_equipped: () => 'lose all equipped items',
+  death: () => 'death (level 1, lose stuff)',
+  modify_side: (effect) => `${effect.amount >= 0 ? '+' : ''}${effect.amount} to a combat side`,
+  modify_monster: (effect) => `${effect.amount} to monster`,
+  modify_flee: (effect) => `flee ${effect.amount >= 0 ? '+' : ''}${effect.amount}`,
 }
 
 function effectText(effect: CardEffect | undefined): string {
   if (!effect) return 'effect'
-  switch (effect.type) {
-    case 'lose_levels':
-      return `lose ${effect.n} level${effect.n === 1 ? '' : 's'}`
-    case 'gain_level':
-      return `gain ${effect.n} level`
-    case 'discard_cards':
-      return `discard ${effect.n}`
-    case 'lose_item':
-      return 'lose highest-value item'
-    case 'lose_slot':
-      return `lose ${effect.slot}`
-    case 'lose_class':
-      return 'lose class'
-    case 'lose_race':
-      return 'lose race'
-    case 'lose_equipped':
-      return 'lose all equipped items'
-    case 'death':
-      return 'death (level 1, lose stuff)'
-    case 'modify_side':
-      return `${effect.amount >= 0 ? '+' : ''}${effect.amount} to a combat side`
-    case 'modify_monster':
-      return `${effect.amount} to monster`
-    case 'modify_flee':
-      return `flee ${effect.amount >= 0 ? '+' : ''}${effect.amount}`
-  }
+  const render = effectTextByType[effect.type] as ((effect: CardEffect) => string) | undefined
+  return render ? render(effect) : effect.type
 }

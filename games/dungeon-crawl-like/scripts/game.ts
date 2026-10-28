@@ -43,6 +43,10 @@ import type {
 } from './types.js'
 
 type AskGen = Generator<DecisionRequest, ActionValue, unknown>
+type StepGen = Generator<DecisionRequest, void, unknown>
+type PrepStrategy = (player: Seat, choice: ActionValue) => StepGen
+type CombatStrategy = (player: Seat, combat: CombatState, choice: ActionValue) => StepGen
+type CardEffectStrategy = (player: Seat, effect: CardEffect, source: string) => StepGen
 
 export class DungeonGame {
   readonly state: DungeonState
@@ -262,38 +266,63 @@ export class DungeonGame {
     return opts
   }
 
-  private *applyPrep(player: Seat, choice: ActionValue): Generator<DecisionRequest, void, unknown> {
-    switch (choice.op) {
-      case 'equip':
-        this.equip(player, this.mustCard(choice.cardId))
-        return
-      case 'unequip':
-        this.move(this.mustCard(choice.cardId), spaceId('carried', player.id), player.id)
-        this.note(`${player.name} unequips ${this.mustCard(choice.cardId).name}.`)
-        return
-      case 'carry':
-        this.move(this.mustCard(choice.cardId), spaceId('carried', player.id), player.id)
-        this.note(`${player.name} stashes ${this.mustCard(choice.cardId).name} in the backpack.`)
-        return
-      case 'play_race':
-        this.playIdentity(player, this.mustCard(choice.cardId), 'race')
-        return
-      case 'play_class':
-        this.playIdentity(player, this.mustCard(choice.cardId), 'class')
-        return
-      case 'play_gual':
-        this.discard(this.mustCard(choice.cardId))
-        this.gainLevels(player, 1, 'other')
-        return
-      case 'play_curse':
-        yield* this.playCurseFromHand(player, this.mustCard(choice.cardId))
-        return
-      case 'sell_start':
-        yield* this.sellForLevel(player)
-        return
-      default:
-        return
-    }
+  private readonly prepStrategies: Partial<Record<ActionValue['op'], PrepStrategy>> = {
+    equip: (player, choice) => this.prepEquip(player, choice),
+    unequip: (player, choice) => this.prepUnequip(player, choice),
+    carry: (player, choice) => this.prepCarry(player, choice),
+    play_race: (player, choice) => this.prepPlayRace(player, choice),
+    play_class: (player, choice) => this.prepPlayClass(player, choice),
+    play_gual: (player, choice) => this.prepPlayGual(player, choice),
+    play_curse: (player, choice) => this.prepPlayCurse(player, choice),
+    sell_start: (player, choice) => this.prepSellStart(player, choice),
+  }
+
+  private *applyPrep(player: Seat, choice: ActionValue): StepGen {
+    const strategy = this.prepStrategies[choice.op]
+    if (!strategy) return
+    yield* strategy(player, choice)
+  }
+
+  private *prepEquip(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'equip') return
+    this.equip(player, this.mustCard(choice.cardId))
+  }
+
+  private *prepUnequip(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'unequip') return
+    this.move(this.mustCard(choice.cardId), spaceId('carried', player.id), player.id)
+    this.note(`${player.name} unequips ${this.mustCard(choice.cardId).name}.`)
+  }
+
+  private *prepCarry(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'carry') return
+    this.move(this.mustCard(choice.cardId), spaceId('carried', player.id), player.id)
+    this.note(`${player.name} stashes ${this.mustCard(choice.cardId).name} in the backpack.`)
+  }
+
+  private *prepPlayRace(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_race') return
+    this.playIdentity(player, this.mustCard(choice.cardId), 'race')
+  }
+
+  private *prepPlayClass(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_class') return
+    this.playIdentity(player, this.mustCard(choice.cardId), 'class')
+  }
+
+  private *prepPlayGual(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_gual') return
+    this.discard(this.mustCard(choice.cardId))
+    this.gainLevels(player, 1, 'other')
+  }
+
+  private *prepPlayCurse(player: Seat, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_curse') return
+    yield* this.playCurseFromHand(player, this.mustCard(choice.cardId))
+  }
+
+  private *prepSellStart(player: Seat, _choice: ActionValue): StepGen {
+    yield* this.sellForLevel(player)
   }
 
   private *kickDoor(player: Seat): Generator<DecisionRequest, void, unknown> {
@@ -523,88 +552,113 @@ export class DungeonGame {
     return opts
   }
 
-  private *applyCombatAction(playerId: string, combat: CombatState, choice: ActionValue): Generator<DecisionRequest, void, unknown> {
+  private readonly combatStrategies: Partial<Record<ActionValue['op'], CombatStrategy>> = {
+    play_oneshot: (player, combat, choice) => this.combatPlayOneshot(player, combat, choice),
+    play_enhancer: (player, combat, choice) => this.combatPlayEnhancer(player, combat, choice),
+    play_wandering: (player, combat, choice) => this.combatPlayWandering(player, combat, choice),
+    play_curse: (player, combat, choice) => this.combatPlayCurse(player, combat, choice),
+    equip: (player, combat, choice) => this.combatEquip(player, combat, choice),
+    play_gual: (player, combat, choice) => this.combatPlayGual(player, combat, choice),
+    ask_help: (player, combat, choice) => this.combatAskHelp(player, combat, choice),
+    berserk: (player, combat, choice) => this.combatBerserk(player, combat, choice),
+    backstab: (player, combat, choice) => this.combatBackstab(player, combat, choice),
+    wizard_bolt: (player, combat, choice) => this.combatWizardBolt(player, combat, choice),
+  }
+
+  private *applyCombatAction(playerId: string, combat: CombatState, choice: ActionValue): StepGen {
     const player = seat(this.state, playerId)
-    switch (choice.op) {
-      case 'play_oneshot': {
-        const card = this.mustCard(choice.cardId)
-        const effect = card.template.effect
-        if (effect?.type === 'modify_side') {
-          const side = yield* this.ask(
-            playerId,
-            `Apply ${card.name} (${effect.amount >= 0 ? '+' : ''}${effect.amount}) to which side?`,
-            [
-              option({ op: 'choose_side', side: 'heroes' }, 'Heroes'),
-              option({ op: 'choose_side', side: 'monsters' }, 'Monsters'),
-            ],
-          )
-          if (side.op === 'choose_side') {
-            if (side.side === 'heroes') combat.heroBonus += effect.amount
-            else combat.monsterBonus += effect.amount
-            this.note(`${player.name} plays ${card.name} on the ${side.side} (${this.combatHeadline()}).`)
-          }
-        } else if (effect?.type === 'modify_monster') {
-          combat.monsterBonus += effect.amount
-          this.note(`${player.name} plays ${card.name} (${this.combatHeadline()}).`)
-        } else if (effect?.type === 'modify_flee') {
-          combat.fleeBonus += effect.amount
-          this.note(`${player.name} plays ${card.name} (flee ${combat.fleeBonus >= 0 ? '+' : ''}${combat.fleeBonus}).`)
-        }
-        this.discard(card)
-        return
+    const strategy = this.combatStrategies[choice.op]
+    if (!strategy) return
+    yield* strategy(player, combat, choice)
+  }
+
+  private *combatPlayOneshot(player: Seat, combat: CombatState, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_oneshot') return
+    const card = this.mustCard(choice.cardId)
+    const effect = card.template.effect
+    if (effect?.type === 'modify_side') {
+      const side = yield* this.ask(
+        player.id,
+        `Apply ${card.name} (${effect.amount >= 0 ? '+' : ''}${effect.amount}) to which side?`,
+        [
+          option({ op: 'choose_side', side: 'heroes' }, 'Heroes'),
+          option({ op: 'choose_side', side: 'monsters' }, 'Monsters'),
+        ],
+      )
+      if (side.op === 'choose_side') {
+        if (side.side === 'heroes') combat.heroBonus += effect.amount
+        else combat.monsterBonus += effect.amount
+        this.note(`${player.name} plays ${card.name} on the ${side.side} (${this.combatHeadline()}).`)
       }
-      case 'play_enhancer': {
-        const card = this.mustCard(choice.cardId)
-        combat.monsterBonus += card.template.bonus
-        combat.treasureMult *= card.template.treasureMult
-        this.discard(card)
-        this.note(`${player.name} plays ${card.name} (${this.combatHeadline()}).`)
-        return
-      }
-      case 'play_wandering': {
-        const card = this.mustCard(choice.cardId)
-        const monsters = handOf(this.state, playerId).filter((c) => c.type === 'monster')
-        const pick = yield* this.ask(
-          playerId,
-          'Add which monster to the fight?',
-          monsters.map((c) => option({ op: 'choose_card', cardId: c.id }, `${c.name} (${cardView(c).summary})`)),
-        )
-        if (pick.op === 'choose_card') {
-          const monster = this.mustCard(pick.cardId)
-          this.move(monster, 'combat', null)
-          combat.monsters.push(monster.id)
-          this.discard(card)
-          this.note(`${player.name} sends ${monster.name} wandering in! (${this.combatHeadline()})`)
-        }
-        return
-      }
-      case 'play_curse':
-        yield* this.playCurseFromHand(player, this.mustCard(choice.cardId))
-        return
-      case 'equip':
-        this.equip(player, this.mustCard(choice.cardId))
-        return
-      case 'play_gual':
-        this.discard(this.mustCard(choice.cardId))
-        this.gainLevels(player, 1, 'other')
-        return
-      case 'ask_help':
-        yield* this.askForHelp(player, combat)
-        return
-      case 'berserk':
-        yield* this.berserk(player, combat)
-        return
-      case 'backstab':
-        combat.monsterBonus -= 2
-        combat.backstabUsed.push(playerId)
-        this.note(`${player.name} backstabs the monster (−2). ${this.combatHeadline()}`)
-        return
-      case 'wizard_bolt':
-        yield* this.wizardBolt(player, combat)
-        return
-      default:
-        return
+    } else if (effect?.type === 'modify_monster') {
+      combat.monsterBonus += effect.amount
+      this.note(`${player.name} plays ${card.name} (${this.combatHeadline()}).`)
+    } else if (effect?.type === 'modify_flee') {
+      combat.fleeBonus += effect.amount
+      this.note(`${player.name} plays ${card.name} (flee ${combat.fleeBonus >= 0 ? '+' : ''}${combat.fleeBonus}).`)
     }
+    this.discard(card)
+  }
+
+  private *combatPlayEnhancer(player: Seat, combat: CombatState, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_enhancer') return
+    const card = this.mustCard(choice.cardId)
+    combat.monsterBonus += card.template.bonus
+    combat.treasureMult *= card.template.treasureMult
+    this.discard(card)
+    this.note(`${player.name} plays ${card.name} (${this.combatHeadline()}).`)
+  }
+
+  private *combatPlayWandering(player: Seat, combat: CombatState, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_wandering') return
+    const card = this.mustCard(choice.cardId)
+    const monsters = handOf(this.state, player.id).filter((c) => c.type === 'monster')
+    const pick = yield* this.ask(
+      player.id,
+      'Add which monster to the fight?',
+      monsters.map((c) => option({ op: 'choose_card', cardId: c.id }, `${c.name} (${cardView(c).summary})`)),
+    )
+    if (pick.op === 'choose_card') {
+      const monster = this.mustCard(pick.cardId)
+      this.move(monster, 'combat', null)
+      combat.monsters.push(monster.id)
+      this.discard(card)
+      this.note(`${player.name} sends ${monster.name} wandering in! (${this.combatHeadline()})`)
+    }
+  }
+
+  private *combatPlayCurse(player: Seat, _combat: CombatState, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_curse') return
+    yield* this.playCurseFromHand(player, this.mustCard(choice.cardId))
+  }
+
+  private *combatEquip(player: Seat, _combat: CombatState, choice: ActionValue): StepGen {
+    if (choice.op !== 'equip') return
+    this.equip(player, this.mustCard(choice.cardId))
+  }
+
+  private *combatPlayGual(player: Seat, _combat: CombatState, choice: ActionValue): StepGen {
+    if (choice.op !== 'play_gual') return
+    this.discard(this.mustCard(choice.cardId))
+    this.gainLevels(player, 1, 'other')
+  }
+
+  private *combatAskHelp(player: Seat, combat: CombatState, _choice: ActionValue): StepGen {
+    yield* this.askForHelp(player, combat)
+  }
+
+  private *combatBerserk(player: Seat, combat: CombatState, _choice: ActionValue): StepGen {
+    yield* this.berserk(player, combat)
+  }
+
+  private *combatBackstab(player: Seat, combat: CombatState, _choice: ActionValue): StepGen {
+    combat.monsterBonus -= 2
+    combat.backstabUsed.push(player.id)
+    this.note(`${player.name} backstabs the monster (−2). ${this.combatHeadline()}`)
+  }
+
+  private *combatWizardBolt(player: Seat, combat: CombatState, _choice: ActionValue): StepGen {
+    yield* this.wizardBolt(player, combat)
   }
 
   private *askForHelp(fighter: Seat, combat: CombatState): Generator<DecisionRequest, void, unknown> {
@@ -806,91 +860,116 @@ export class DungeonGame {
     this.discard(card)
   }
 
-  private *applyEffect(player: Seat, effect: CardEffect | undefined, source: string): Generator<DecisionRequest, void, unknown> {
+  private readonly effectStrategies: Partial<Record<CardEffect['type'], CardEffectStrategy>> = {
+    lose_levels: (player, effect, source) => this.effectLoseLevels(player, effect, source),
+    gain_level: (player, effect, source) => this.effectGainLevel(player, effect, source),
+    discard_cards: (player, effect, source) => this.effectDiscardCards(player, effect, source),
+    lose_item: (player, effect, source) => this.effectLoseItem(player, effect, source),
+    lose_slot: (player, effect, source) => this.effectLoseSlot(player, effect, source),
+    lose_class: (player, effect, source) => this.effectLoseClass(player, effect, source),
+    lose_race: (player, effect, source) => this.effectLoseRace(player, effect, source),
+    lose_equipped: (player, effect, source) => this.effectLoseEquipped(player, effect, source),
+    death: (player, effect, source) => this.effectDeath(player, effect, source),
+  }
+
+  private *applyEffect(player: Seat, effect: CardEffect | undefined, source: string): StepGen {
     if (!effect) {
       this.note(`${source} fizzles.`)
       return
     }
-    switch (effect.type) {
-      case 'lose_levels': {
-        const next = Math.max(1, player.level - effect.n)
-        this.note(`${player.name} loses ${player.level - next} level(s) from ${source} (now ${next}).`)
-        player.level = next
-        return
-      }
-      case 'gain_level':
-        this.gainLevels(player, effect.n, 'other')
-        return
-      case 'discard_cards': {
-        let n = Math.min(effect.n, handOf(this.state, player.id).length)
-        if (n === 0) {
-          this.note(`${player.name} has no cards to discard.`)
-          return
-        }
-        while (n > 0) {
-          const cards = handOf(this.state, player.id)
-          const pick = yield* this.ask(
-            player.id,
-            `Discard ${n} more card(s) (${source})`,
-            cards.map((c) => option({ op: 'choose_card', cardId: c.id }, c.name)),
-          )
-          if (pick.op === 'choose_card') {
-            this.discard(this.mustCard(pick.cardId))
-            n -= 1
-          }
-        }
-        return
-      }
-      case 'lose_item': {
-        const items = itemsInPlay(this.state, player.id)
-        if (items.length === 0) {
-          if (effect.or_lose_level) {
-            player.level = Math.max(1, player.level - 1)
-            this.note(`${player.name} has no items — loses a level instead (now ${player.level}).`)
-          } else {
-            this.note(`${player.name} has no items for ${source} to steal.`)
-          }
-          return
-        }
-        const best = items.reduce((a, b) => (b.template.value > a.template.value ? b : a))
-        this.discard(best)
-        this.note(`${player.name} loses ${best.name} to ${source}.`)
-        return
-      }
-      case 'lose_slot': {
-        const found = equippedOf(this.state, player.id).filter((c) => c.template.slot === effect.slot)
-        if (found.length === 0) {
-          this.note(`${player.name} has no ${effect.slot} for ${source}.`)
-          return
-        }
-        for (const c of found) {
-          this.discard(c)
-          this.note(`${player.name} loses ${c.name}.`)
-        }
-        return
-      }
-      case 'lose_class':
-        this.stripIdentity(player, 'class', source)
-        return
-      case 'lose_race':
-        this.stripIdentity(player, 'race', source)
-        return
-      case 'lose_equipped':
-        for (const c of equippedOf(this.state, player.id)) {
-          this.discard(c)
-          this.note(`${player.name} loses ${c.name}.`)
-        }
-        return
-      case 'death':
-        this.note(`${player.name} is reduced to a smear by ${source}. Back to level 1; stuff is gone.`)
-        player.level = 1
-        this.stripIdentity(player, 'class', source)
-        this.stripIdentity(player, 'race', source)
-        for (const c of itemsInPlay(this.state, player.id)) this.discard(c)
-        return
-      default:
-        return
+    const strategy = this.effectStrategies[effect.type]
+    if (!strategy) return
+    yield* strategy(player, effect, source)
+  }
+
+  private *effectLoseLevels(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'lose_levels') return
+    const next = Math.max(1, player.level - effect.n)
+    this.note(`${player.name} loses ${player.level - next} level(s) from ${source} (now ${next}).`)
+    player.level = next
+  }
+
+  private *effectGainLevel(player: Seat, effect: CardEffect, _source: string): StepGen {
+    if (effect.type !== 'gain_level') return
+    this.gainLevels(player, effect.n, 'other')
+  }
+
+  private *effectDiscardCards(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'discard_cards') return
+    let n = Math.min(effect.n, handOf(this.state, player.id).length)
+    if (n === 0) {
+      this.note(`${player.name} has no cards to discard.`)
+      return
     }
+    while (n > 0) {
+      const cards = handOf(this.state, player.id)
+      const pick = yield* this.ask(
+        player.id,
+        `Discard ${n} more card(s) (${source})`,
+        cards.map((c) => option({ op: 'choose_card', cardId: c.id }, c.name)),
+      )
+      if (pick.op === 'choose_card') {
+        this.discard(this.mustCard(pick.cardId))
+        n -= 1
+      }
+    }
+  }
+
+  private *effectLoseItem(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'lose_item') return
+    const items = itemsInPlay(this.state, player.id)
+    if (items.length === 0) {
+      if (effect.or_lose_level) {
+        player.level = Math.max(1, player.level - 1)
+        this.note(`${player.name} has no items — loses a level instead (now ${player.level}).`)
+      } else {
+        this.note(`${player.name} has no items for ${source} to steal.`)
+      }
+      return
+    }
+    const best = items.reduce((a, b) => (b.template.value > a.template.value ? b : a))
+    this.discard(best)
+    this.note(`${player.name} loses ${best.name} to ${source}.`)
+  }
+
+  private *effectLoseSlot(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'lose_slot') return
+    const found = equippedOf(this.state, player.id).filter((c) => c.template.slot === effect.slot)
+    if (found.length === 0) {
+      this.note(`${player.name} has no ${effect.slot} for ${source}.`)
+      return
+    }
+    for (const c of found) {
+      this.discard(c)
+      this.note(`${player.name} loses ${c.name}.`)
+    }
+  }
+
+  private *effectLoseClass(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'lose_class') return
+    this.stripIdentity(player, 'class', source)
+  }
+
+  private *effectLoseRace(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'lose_race') return
+    this.stripIdentity(player, 'race', source)
+  }
+
+  private *effectLoseEquipped(player: Seat, effect: CardEffect, _source: string): StepGen {
+    if (effect.type !== 'lose_equipped') return
+    for (const c of equippedOf(this.state, player.id)) {
+      this.discard(c)
+      this.note(`${player.name} loses ${c.name}.`)
+    }
+  }
+
+  private *effectDeath(player: Seat, effect: CardEffect, source: string): StepGen {
+    if (effect.type !== 'death') return
+    this.note(`${player.name} is reduced to a smear by ${source}. Back to level 1; stuff is gone.`)
+    player.level = 1
+    this.stripIdentity(player, 'class', source)
+    this.stripIdentity(player, 'race', source)
+    for (const c of itemsInPlay(this.state, player.id)) this.discard(c)
   }
 
   private *sellForLevel(player: Seat): Generator<DecisionRequest, void, unknown> {

@@ -75,7 +75,15 @@ export { registerBuiltins } from './primitives/builtins.js'
 // --- Parse / check / load -------------------------------------------------
 
 export { parseEffect, parseExpression, ParseError } from './parser/index.js'
-export { checkEffect } from './checker/index.js'
+export {
+  checkEffect,
+  registerEffectCheckStrategy,
+  registerTypeCompatibility,
+} from './checker/index.js'
+export type { EffectCheckContext, TypeCompatibilityStrategy } from './checker/index.js'
+export { registerEffectStrategy } from './interpreter/index.js'
+export { registerEventStrategy } from './events/index.js'
+export type { EventStrategy } from './events/index.js'
 export { loadGameYaml, loadGameYamlSync, loadGameYamlText, isLoadError } from './loader.js'
 export type { LoadResult, LoadError, LoadGameOptions } from './loader.js'
 export {

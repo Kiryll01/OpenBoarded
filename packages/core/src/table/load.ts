@@ -129,34 +129,37 @@ export function rowToTemplate(
   }
 }
 
+type PropCoercer = (value: unknown, def: PropDefinition, at: string) => unknown
+
+const identityProp: PropCoercer = (value) => value
+
+const propCoercers: Record<PropDefinition['type'], PropCoercer> = {
+  number: (value, def) => coerceNumber(value, typeof def.default === 'number' ? def.default : 0),
+  string: (value) => (value === undefined || value === null ? '' : String(value)),
+  boolean: (value) => Boolean(value),
+  list(value, _def, at) {
+    if (value === undefined || value === null) return []
+    if (!Array.isArray(value)) {
+      throw new TableLoadError(`${at} must be a list`)
+    }
+    return value
+  },
+  object(value, def, at) {
+    if (value === undefined || value === null) {
+      return def.default !== undefined ? structuredClone(def.default) : {}
+    }
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      throw new TableLoadError(`${at} must be a mapping`)
+    }
+    return value
+  },
+  expression: identityProp,
+  entity_ref: identityProp,
+}
+
 function coerceProp(value: unknown, def: PropDefinition, at: string): unknown {
-  switch (def.type) {
-    case 'number':
-      return coerceNumber(value, typeof def.default === 'number' ? def.default : 0)
-    case 'string':
-      return value === undefined || value === null ? '' : String(value)
-    case 'boolean':
-      return Boolean(value)
-    case 'list':
-      if (value === undefined || value === null) return []
-      if (!Array.isArray(value)) {
-        throw new TableLoadError(`${at} must be a list`)
-      }
-      return value
-    case 'object':
-      if (value === undefined || value === null) {
-        return def.default !== undefined ? structuredClone(def.default) : {}
-      }
-      if (typeof value !== 'object' || Array.isArray(value)) {
-        throw new TableLoadError(`${at} must be a mapping`)
-      }
-      return value
-    case 'expression':
-    case 'entity_ref':
-      return value
-    default:
-      return value
-  }
+  const coerce = propCoercers[def.type] ?? identityProp
+  return coerce(value, def, at)
 }
 
 function coerceNumber(value: unknown, fallback: number): number {

@@ -157,59 +157,69 @@ export class CourtWhisper extends GeneratorGame<WhisperView> {
     yield* this.resolve(seat, target, card)
   }
 
+  private readonly resolveByRank: Partial<
+    Record<number, (actor: CourtSeat, target: CourtSeat, card: WhisperCard) => Generator<DecisionRequest, void, unknown>>
+  > = {
+    1: (actor, target, card) => this.resolveProbe(actor, target, card),
+    2: (actor, target, card) => this.resolveGlance(actor, target, card),
+    3: (actor, target, card) => this.resolveDuel(actor, target, card),
+    5: (actor, target, card) => this.resolveEdict(actor, target, card),
+    6: (actor, target, card) => this.resolveSwap(actor, target, card),
+  }
+
   private *resolve(actor: CourtSeat, target: CourtSeat, card: WhisperCard): Generator<DecisionRequest, void, unknown> {
-    switch (card.rank) {
-      case 1: {
-        const guess = (yield* this.ask(
-          actor.id,
-          `Guess ${target.name}'s rank (not Probe)`,
-          RANKS.filter((r) => r.rank !== 1).map((r) =>
-            option({ op: 'guess', rank: r.rank } satisfies Action, r.name),
-          ),
-        )) as Action
-        if (guess.op !== 'guess') return
-        const held = target.hand[0]
-        this.note(`${actor.name} probes ${target.name} as ${RANKS.find((r) => r.rank === guess.rank)?.name}.`)
-        if (held && held.rank === guess.rank) this.eliminate(target, 'Probe was right')
-        else this.note('Wrong.')
+    const strategy = this.resolveByRank[card.rank]
+    if (!strategy) return
+    yield* strategy(actor, target, card)
+  }
+
+  private *resolveProbe(actor: CourtSeat, target: CourtSeat, _card: WhisperCard): Generator<DecisionRequest, void, unknown> {
+    const guess = (yield* this.ask(
+      actor.id,
+      `Guess ${target.name}'s rank (not Probe)`,
+      RANKS.filter((r) => r.rank !== 1).map((r) =>
+        option({ op: 'guess', rank: r.rank } satisfies Action, r.name),
+      ),
+    )) as Action
+    if (guess.op !== 'guess') return
+    const held = target.hand[0]
+    this.note(`${actor.name} probes ${target.name} as ${RANKS.find((r) => r.rank === guess.rank)?.name}.`)
+    if (held && held.rank === guess.rank) this.eliminate(target, 'Probe was right')
+    else this.note('Wrong.')
+  }
+
+  private *resolveGlance(actor: CourtSeat, target: CourtSeat, _card: WhisperCard): Generator<DecisionRequest, void, unknown> {
+    this.note(`${actor.name} glances at ${target.name}: ${target.hand[0]?.name ?? '?'}.`)
+  }
+
+  private *resolveDuel(actor: CourtSeat, target: CourtSeat, _card: WhisperCard): Generator<DecisionRequest, void, unknown> {
+    const a = actor.hand[0]?.rank ?? 0
+    const b = target.hand[0]?.rank ?? 0
+    this.note(`Duel: ${actor.name} ${a} vs ${target.name} ${b}.`)
+    if (a > b) this.eliminate(target, 'lost the duel')
+    else if (b > a) this.eliminate(actor, 'lost the duel')
+    else this.note('Tie — both stay.')
+  }
+
+  private *resolveEdict(actor: CourtSeat, target: CourtSeat, _card: WhisperCard): Generator<DecisionRequest, void, unknown> {
+    const discarded = target.hand.shift()
+    if (discarded) {
+      target.discarded.push(discarded)
+      this.note(`${target.name} discards ${discarded.name} to an Edict.`)
+      if (discarded.rank === 8) {
+        this.eliminate(target, 'the Heir was discarded')
         return
       }
-      case 2:
-        this.note(`${actor.name} glances at ${target.name}: ${target.hand[0]?.name ?? '?'}.`)
-        return
-      case 3: {
-        const a = actor.hand[0]?.rank ?? 0
-        const b = target.hand[0]?.rank ?? 0
-        this.note(`Duel: ${actor.name} ${a} vs ${target.name} ${b}.`)
-        if (a > b) this.eliminate(target, 'lost the duel')
-        else if (b > a) this.eliminate(actor, 'lost the duel')
-        else this.note('Tie — both stay.')
-        return
-      }
-      case 5: {
-        const discarded = target.hand.shift()
-        if (discarded) {
-          target.discarded.push(discarded)
-          this.note(`${target.name} discards ${discarded.name} to an Edict.`)
-          if (discarded.rank === 8) {
-            this.eliminate(target, 'the Heir was discarded')
-            return
-          }
-        }
-        const next = this.deck.shift()
-        if (next) target.hand.push(next)
-        return
-      }
-      case 6: {
-        const tmp = actor.hand
-        actor.hand = target.hand
-        target.hand = tmp
-        this.note(`${actor.name} swaps hands with ${target.name}.`)
-        return
-      }
-      default:
-        return
     }
+    const next = this.deck.shift()
+    if (next) target.hand.push(next)
+  }
+
+  private *resolveSwap(actor: CourtSeat, target: CourtSeat, _card: WhisperCard): Generator<DecisionRequest, void, unknown> {
+    const tmp = actor.hand
+    actor.hand = target.hand
+    target.hand = tmp
+    this.note(`${actor.name} swaps hands with ${target.name}.`)
   }
 
   private mustPlayCaution(seat: CourtSeat): boolean {

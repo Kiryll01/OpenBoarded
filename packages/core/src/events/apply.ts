@@ -1,105 +1,134 @@
 import type { Entity, Modifier, ModifierScope } from '../types/concepts.js'
-import type { GameEvent } from '../types/events.js'
+import type { EventPayload, EventType, GameEvent } from '../types/events.js'
 import type { GameState } from '../types/state.js'
 
 /**
  * Apply one event to GameState. This is the only place that mutates
  * authoritative state (DECISIONS.md D8). The caller appends the event
  * to the log after (or the EventLog helper does both).
+ *
+ * Each known event type is a strategy. Call `registerEventStrategy` to
+ * handle a new type, including an exact `custom:…` name. Unregistered
+ * `custom:` events still expire `until_event` modifiers.
  */
 
-// TODO : remove switch, make extendable (strategy pattern)
-export function applyEvent(state: GameState, event: GameEvent): void {
-  const p = event.payload
+export type EventStrategy = (state: GameState, payload: EventPayload) => void
 
-  switch (event.type) {
-    case 'entity_created': {
-      const entity = p['entity'] as Entity
-      state.entities.set(entity.id, entity)
-      const space = ensureSpace(state, entity.space)
-      if (!space.entities.includes(entity.id)) space.entities.push(entity.id)
-      break
-    }
-    case 'entity_destroyed': {
-      const id = String(p['entity'])
-      const entity = state.entities.get(id)
-      if (entity) {
-        removeFromSpace(state, entity.space, id)
-        state.entities.delete(id)
-        state.modifiers = state.modifiers.filter((m) => {
-          if (m.target === id && m.persistOnZoneChange !== true) return false
-          if (m.source === id && m.persistIfSourceDestroyed !== true) return false
-          return true
-        })
-      }
-      break
-    }
-    case 'entity_moved': {
-      const id = String(p['entity'])
-      const to = String(p['to'])
-      const entity = state.entities.get(id)
-      if (!entity) break
-      const from = typeof p['from'] === 'string' ? p['from'] : entity.space
-      removeFromSpace(state, from, id)
-      entity.space = to
-      if (Object.prototype.hasOwnProperty.call(p, 'owner')) {
-        entity.owner = (p['owner'] as string | null) ?? null
-      }
-      const dest = ensureSpace(state, to)
-      if (!dest.entities.includes(id)) dest.entities.push(id)
-      break
-    }
-    case 'deck_shuffled': {
-      const spaceId = String(p['space'])
-      const order = p['order']
-      if (!Array.isArray(order)) break
-      const space = ensureSpace(state, spaceId)
-      space.entities = order.map(String)
-      for (const id of space.entities) {
-        const entity = state.entities.get(id)
-        if (entity) entity.space = spaceId
-      }
-      break
-    }
-    case 'stat_modified': {
-      const modifier = p['modifier'] as Modifier
-      state.modifiers.push(modifier)
-      break
-    }
-    case 'game_ended': {
-      state.ended = true
-      state.winner = typeof p['winner'] === 'string' ? p['winner'] : null
-      break
-    }
-    case 'game_started':
-    case 'dice_rolled':
-    case 'decision_requested':
-    case 'decision_answered':
-    case 'entity_revealed':
-    case 'rule_overridden':
-    case 'deal_proposed':
-    case 'deal_accepted':
-    case 'deal_rejected':
-    case 'deal_settled':
-    case 'phase_started':
-    case 'phase_ended':
-    case 'turn_started':
-    case 'turn_ended':
-    case 'step_started':
-    case 'step_ended':
-    case 'subflow_started':
-    case 'subflow_ended':
-    case 'window_opened':
-    case 'window_closed':
-      // Informational — recorded in the log, no extra state change.
-      break
-    default: {
-      if (event.type.startsWith('custom:')) {
-        const name = event.type.slice('custom:'.length)
-        expireModifiers(state, name)
-      }
-    }
+const eventStrategies = new Map<string, EventStrategy>()
+
+export function registerEventStrategy(type: string, strategy: EventStrategy): void {
+  if (eventStrategies.has(type)) {
+    throw new Error(
+      `Event strategy "${type}" is already registered. ` +
+        'Use a distinct type name to extend the engine.',
+    )
   }
+  eventStrategies.set(type, strategy)
+}
+
+type KnownEventType = Exclude<EventType, `custom:${string}`>
+
+const ignoreEvent: EventStrategy = () => {}
+
+const knownEventStrategies: Record<KnownEventType, EventStrategy> = {
+  entity_created: applyEntityCreated,
+  entity_destroyed: applyEntityDestroyed,
+  entity_moved: applyEntityMoved,
+  deck_shuffled: applyDeckShuffled,
+  stat_modified: applyStatModified,
+  game_ended: applyGameEnded,
+  game_started: ignoreEvent,
+  dice_rolled: ignoreEvent,
+  decision_requested: ignoreEvent,
+  decision_answered: ignoreEvent,
+  entity_revealed: ignoreEvent,
+  rule_overridden: ignoreEvent,
+  deal_proposed: ignoreEvent,
+  deal_accepted: ignoreEvent,
+  deal_rejected: ignoreEvent,
+  deal_settled: ignoreEvent,
+  phase_started: ignoreEvent,
+  phase_ended: ignoreEvent,
+  turn_started: ignoreEvent,
+  turn_ended: ignoreEvent,
+  step_started: ignoreEvent,
+  step_ended: ignoreEvent,
+  subflow_started: ignoreEvent,
+  subflow_ended: ignoreEvent,
+  window_opened: ignoreEvent,
+  window_closed: ignoreEvent,
+}
+
+for (const [type, strategy] of Object.entries(knownEventStrategies) as [KnownEventType, EventStrategy][]) {
+  registerEventStrategy(type, strategy)
+}
+
+export function applyEvent(state: GameState, event: GameEvent): void {
+  const strategy = eventStrategies.get(event.type)
+  if (strategy) {
+    strategy(state, event.payload)
+    return
+  }
+  if (event.type.startsWith('custom:')) {
+    expireModifiers(state, event.type.slice('custom:'.length))
+  }
+}
+
+function applyEntityCreated(state: GameState, payload: EventPayload): void {
+  const entity = payload['entity'] as Entity
+  state.entities.set(entity.id, entity)
+  const space = ensureSpace(state, entity.space)
+  if (!space.entities.includes(entity.id)) space.entities.push(entity.id)
+}
+
+function applyEntityDestroyed(state: GameState, payload: EventPayload): void {
+  const id = String(payload['entity'])
+  const entity = state.entities.get(id)
+  if (!entity) return
+  removeFromSpace(state, entity.space, id)
+  state.entities.delete(id)
+  state.modifiers = state.modifiers.filter((m) => {
+    if (m.target === id && m.persistOnZoneChange !== true) return false
+    if (m.source === id && m.persistIfSourceDestroyed !== true) return false
+    return true
+  })
+}
+
+function applyEntityMoved(state: GameState, payload: EventPayload): void {
+  const id = String(payload['entity'])
+  const to = String(payload['to'])
+  const entity = state.entities.get(id)
+  if (!entity) return
+  const from = typeof payload['from'] === 'string' ? payload['from'] : entity.space
+  removeFromSpace(state, from, id)
+  entity.space = to
+  if (Object.prototype.hasOwnProperty.call(payload, 'owner')) {
+    entity.owner = (payload['owner'] as string | null) ?? null
+  }
+  const dest = ensureSpace(state, to)
+  if (!dest.entities.includes(id)) dest.entities.push(id)
+}
+
+function applyDeckShuffled(state: GameState, payload: EventPayload): void {
+  const spaceId = String(payload['space'])
+  const order = payload['order']
+  if (!Array.isArray(order)) return
+  const space = ensureSpace(state, spaceId)
+  space.entities = order.map(String)
+  for (const id of space.entities) {
+    const entity = state.entities.get(id)
+    if (entity) entity.space = spaceId
+  }
+}
+
+function applyStatModified(state: GameState, payload: EventPayload): void {
+  const modifier = payload['modifier'] as Modifier
+  state.modifiers.push(modifier)
+}
+
+function applyGameEnded(state: GameState, payload: EventPayload): void {
+  state.ended = true
+  state.winner = typeof payload['winner'] === 'string' ? payload['winner'] : null
 }
 
 function expireModifiers(state: GameState, eventName: string): void {

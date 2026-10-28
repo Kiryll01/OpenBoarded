@@ -1,0 +1,42 @@
+---
+description: Use a strategy map when a multi-case switch could gain another variant
+alwaysApply: true
+---
+
+# Extendable dispatch
+
+A `switch` with more than one `case` on a discriminant (`kind`, `type`, `op`, rank, event type) is an extension point. Do not add another case there. Give each variant its own strategy function.
+
+## Use a strategy
+
+- Closed unions: a `Record<Variant, Strategy>` (or a mapped type). A missing key is a compile error.
+- Open sets (events, effect kinds, type rules): `registerX(key, strategy)` and look the key up at runtime. Reject a second registration of the same key.
+- The dispatcher only looks up and calls.
+
+```ts
+const strategies: Record<NodeKind, (node: Node) => Result> = {
+  literal: evalLiteral,
+  call: evalCall,
+}
+
+function evalNode(node: Node): Result {
+  const strategy = strategies[node.kind]
+  if (!strategy) throw new Error(`No strategy for ${node.kind}`)
+  return strategy(node)
+}
+```
+
+## A switch is fine when it cannot grow a variant list
+
+- One `case`.
+- `switch (true)`, including a `default` that is the else / false branch.
+- A `switch` whose only arm is `default`.
+
+```ts
+switch (true) {
+  case ready && !busy:
+    return start()
+  default:
+    return false
+}
+```

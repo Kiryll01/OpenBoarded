@@ -20,42 +20,35 @@ export interface EvalEnv {
   askIndex: { n: number }
 }
 
+const effectStrategies = new Map<string, (node: EffectNode, env: EvalEnv) => unknown>()
+
+/**
+ * Register how one effect-node kind is evaluated.
+ * Built-in kinds are registered below; a new kind needs its own strategy.
+ */
+export function registerEffectStrategy(
+  kind: string,
+  strategy: (node: EffectNode, env: EvalEnv) => unknown,
+): void {
+  if (effectStrategies.has(kind)) {
+    throw new Error(
+      `Effect strategy "${kind}" is already registered. ` +
+        'Use a distinct kind to extend the interpreter.',
+    )
+  }
+  effectStrategies.set(kind, strategy)
+}
+
 export function evalEffect(node: EffectNode, env: EvalEnv): unknown {
   return evalNode(node, env)
 }
 
-// TODO : make extendable
 function evalNode(node: EffectNode, env: EvalEnv): unknown {
-  switch (node.kind) {
-    case 'literal':
-      return node.value
-    case 'ident':
-      return resolveIdent(node.path, env)
-    case 'sequence': {
-      let last: unknown
-      for (const step of node.steps) last = evalNode(step, env)
-      return last
-    }
-    case 'bind': {
-      const value = evalNode(node.value, env)
-      const inner: EvalEnv = {
-        ...env,
-        bindings: { ...env.bindings, [node.name]: value },
-      }
-      return evalNode(node.then, inner)
-    }
-    case 'if': {
-      const cond = evalNode(node.condition, env)
-      if (isTruthy(cond)) return evalNode(node.then, env)
-      if (node.else) return evalNode(node.else, env)
-      return undefined
-    }
-    case 'lambda':
-      // Lambdas are values until a query primitive applies them to an item.
-      return node
-    case 'call':
-      return evalCall(node, env)
+  const strategy = effectStrategies.get(node.kind)
+  if (!strategy) {
+    throw new Error(`No effect strategy registered for kind "${node.kind}"`)
   }
+  return strategy(node, env)
 }
 
 function evalCall(call: PrimitiveCall, env: EvalEnv): unknown {
@@ -196,4 +189,41 @@ function isTruthy(value: unknown): boolean {
     return false
   }
   return true
+}
+
+const builtinEffectStrategies: {
+  [K in EffectNode['kind']]: (node: Extract<EffectNode, { kind: K }>, env: EvalEnv) => unknown
+} = {
+  literal: (node) => node.value,
+  ident: (node, env) => resolveIdent(node.path, env),
+  sequence(node, env) {
+    let last: unknown
+    for (const step of node.steps) last = evalNode(step, env)
+    return last
+  },
+  bind(node, env) {
+    const value = evalNode(node.value, env)
+    const inner: EvalEnv = {
+      ...env,
+      bindings: { ...env.bindings, [node.name]: value },
+    }
+    return evalNode(node.then, inner)
+  },
+  if(node, env) {
+    const cond = evalNode(node.condition, env)
+    if (isTruthy(cond)) return evalNode(node.then, env)
+    if (node.else) return evalNode(node.else, env)
+    return undefined
+  },
+  // Lambdas are values until a query primitive applies them to an item.
+  lambda: (node) => node,
+  call: (node, env) => evalCall(node, env),
+}
+
+for (const kind of Object.keys(builtinEffectStrategies) as EffectNode['kind'][]) {
+  const strategy = builtinEffectStrategies[kind]
+  if (!strategy) continue
+  registerEffectStrategy(kind, (node, env) =>
+    (strategy as (node: EffectNode, env: EvalEnv) => unknown)(node, env),
+  )
 }

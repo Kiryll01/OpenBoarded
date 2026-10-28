@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entity, Modifier } from '../types/concepts.js'
 import type { GameState } from '../types/state.js'
-import { applyEvent } from './apply.js'
+import { applyEvent, registerEventStrategy } from './apply.js'
 import { EventLog } from './log.js'
 
 function blank(): GameState {
@@ -72,4 +72,32 @@ test('custom:combat_end expires until-event modifiers', () => {
     payload: {},
   })
   assert.equal(state.modifiers.length, 0)
+})
+
+test('registered custom event strategy replaces the default expiry', () => {
+  const state = blank()
+  state.modifiers.push({
+    id: 'm1',
+    statId: 'strength',
+    target: 'hero',
+    layer: 'add',
+    value: 1,
+    source: 'probe',
+    scope: { type: 'until_event', event: 'strategy_probe' },
+  })
+  registerEventStrategy('custom:strategy_probe', (s) => {
+    s.winner = 'extension'
+  })
+  applyEvent(state, {
+    id: 'e1',
+    timestamp: 1,
+    type: 'custom:strategy_probe',
+    payload: {},
+  })
+  assert.equal(state.winner, 'extension')
+  assert.equal(state.modifiers.length, 1)
+})
+
+test('registerEventStrategy rejects a duplicate type', () => {
+  assert.throws(() => registerEventStrategy('game_ended', () => {}), /already registered/)
 })
