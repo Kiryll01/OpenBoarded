@@ -60,6 +60,12 @@ test('registers built-in primitives including deck ops and queries', () => {
     'forEach',
     'chooseUpTo',
     'chooseMany',
+    'line_of',
+    'winningLines',
+    'dropInColumn',
+    'connected',
+    'longestPath',
+    'adjacency',
   ]) {
     assert.ok(names.includes(name), `missing primitive ${name}`)
   }
