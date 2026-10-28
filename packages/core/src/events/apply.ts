@@ -1,6 +1,6 @@
 import type { Entity, Modifier, ModifierScope } from '../types/concepts.js'
 import type { EventPayload, EventType, GameEvent } from '../types/events.js'
-import type { GameState, Winner } from '../types/state.js'
+import type { ActiveDeal, GameState, Winner } from '../types/state.js'
 
 /**
  * Apply one event to GameState. This is the only place that mutates
@@ -44,9 +44,9 @@ const knownEventStrategies: Record<KnownEventType, EventStrategy> = {
   entity_revealed: ignoreEvent,
   rule_overridden: ignoreEvent,
   deal_proposed: ignoreEvent,
-  deal_accepted: ignoreEvent,
+  deal_accepted: applyDealAccepted,
   deal_rejected: ignoreEvent,
-  deal_settled: ignoreEvent,
+  deal_settled: applyDealSettled,
   phase_started: ignoreEvent,
   phase_ended: ignoreEvent,
   turn_started: ignoreEvent,
@@ -129,6 +129,18 @@ function applyStatModified(state: GameState, payload: EventPayload): void {
 function applyGameEnded(state: GameState, payload: EventPayload): void {
   state.ended = true
   state.winner = parseWinnerPayload(payload['winner'])
+}
+
+function applyDealAccepted(state: GameState, payload: EventPayload): void {
+  const deal = payload['deal'] as ActiveDeal | undefined
+  if (deal && typeof deal.dealId === 'string') {
+    state.activeDeals.push(deal)
+  }
+}
+
+function applyDealSettled(state: GameState, payload: EventPayload): void {
+  const dealId = String(payload['dealId'])
+  state.activeDeals = state.activeDeals.filter((d) => d.dealId !== dealId)
 }
 
 function applySubflowStarted(state: GameState, payload: EventPayload): void {

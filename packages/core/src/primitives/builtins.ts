@@ -1,3 +1,4 @@
+import { registerDealPrimitives } from '../deals/deal.js'
 import type { UndirectedEdge } from '../board/graph.js'
 import { adjacency, connected, longestPath } from '../board/graph.js'
 import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
@@ -706,3 +707,4 @@ function parseDice(spec: string): { count: number; sides: number } {
 }
 
 registerBuiltins()
+registerDealPrimitives()
