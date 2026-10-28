@@ -10,6 +10,7 @@ import type { Effect, Entity } from './types/concepts.js'
 import type { GameDefinition, GameState, PlayerView, SpaceView } from './types/state.js'
 import type { DecisionAnswer, DecisionRequest } from './types/decisions.js'
 import type { GameEvent } from './types/events.js'
+import type { Winner } from './types/winner.js'
 import { emptyDefinition } from './definition.js'
 import { EventLog } from './events/log.js'
 import { parseEffect } from './parser/index.js'
@@ -39,7 +40,7 @@ export interface EngineResult {
   events: GameEvent[]
   pendingDecision: DecisionRequest | null
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   fizzled?: boolean
   /** Return value of the last completed effect (queries, rolls, …). */
   value?: unknown

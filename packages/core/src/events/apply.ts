@@ -1,6 +1,6 @@
 import type { Entity, Modifier, ModifierScope } from '../types/concepts.js'
 import type { EventPayload, EventType, GameEvent } from '../types/events.js'
-import type { GameState } from '../types/state.js'
+import type { GameState, Winner } from '../types/state.js'
 
 /**
  * Apply one event to GameState. This is the only place that mutates
@@ -128,7 +128,7 @@ function applyStatModified(state: GameState, payload: EventPayload): void {
 
 function applyGameEnded(state: GameState, payload: EventPayload): void {
   state.ended = true
-  state.winner = typeof payload['winner'] === 'string' ? payload['winner'] : null
+  state.winner = parseWinnerPayload(payload['winner'])
 }
 
 function expireModifiers(state: GameState, eventName: string): void {
@@ -152,4 +152,23 @@ function removeFromSpace(state: GameState, spaceId: string, entityId: string): v
   const space = state.spaces.get(spaceId)
   if (!space) return
   space.entities = space.entities.filter((id) => id !== entityId)
+}
+
+function parseWinnerPayload(raw: unknown): Winner | null {
+  if (raw == null) return null
+  if (typeof raw === 'string') {
+    if (raw === 'all') return { kind: 'all' }
+    if (raw === 'draw') return { kind: 'draw' }
+    return { kind: 'player', ids: [raw] }
+  }
+  if (typeof raw !== 'object') return null
+  const o = raw as { kind?: unknown; ids?: unknown }
+  const kind = o.kind
+  if (kind === 'all') return { kind: 'all' }
+  if (kind === 'draw') return { kind: 'draw' }
+  if (kind === 'player' || kind === 'team') {
+    const ids = Array.isArray(o.ids) ? o.ids.map(String) : []
+    return { kind, ids }
+  }
+  return null
 }

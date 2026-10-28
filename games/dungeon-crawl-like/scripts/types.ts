@@ -1,4 +1,4 @@
-import type { DecisionRequest } from '@boardsmith/core'
+import type { DecisionRequest, Winner } from '@boardsmith/core'
 
 export type CardType =
   | 'monster'
@@ -119,7 +119,7 @@ export interface DungeonState {
   foughtThisTurn: boolean
   log: string[]
   ended: boolean
-  winner: string | null
+  winner: Winner | null
 }
 
 export interface PublicSeat {
@@ -178,7 +178,7 @@ export interface DungeonView {
   doorCount: number
   treasureCount: number
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   winnerName: string | null
   pending: DecisionRequest | null
 }

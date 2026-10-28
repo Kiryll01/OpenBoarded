@@ -12,10 +12,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   BotController,
   drive,
+  formatWinner,
   loadPack,
   type Controller,
   type DecisionRequest,
   type Playable,
+  type Winner,
 } from '@boardsmith/core'
 import { HumanController } from './human.js'
 
@@ -26,7 +28,7 @@ interface PackRuntime {
     players: Array<{ id: string; name: string; kind: 'human' | 'bot' }>
     gameDir: string
   }) => Playable<unknown> & {
-    state: { players: Array<{ id: string; name: string }>; winner: string | null }
+    state: { players: Array<{ id: string; name: string }>; winner: Winner | null }
   }
   renderView: (view: unknown) => string
   botDecide: (view: unknown, request: DecisionRequest) => unknown
@@ -128,11 +130,13 @@ async function main(): Promise<void> {
   const viewer = game.state.players[0]?.id ?? 'you'
   console.log(runtime.renderView(game.view(viewer)))
   console.log()
-  if (result.winner === 'all') {
+  if (result.winner?.kind === 'all') {
     console.log('Everyone wins.')
-  } else if (result.winner) {
-    const name = game.state.players.find((p) => p.id === result.winner)?.name ?? result.winner
-    console.log(`Winner: ${name}`)
+  } else if (result.winner?.kind === 'draw') {
+    console.log('Draw.')
+  } else if (result.winner?.kind === 'team' || result.winner?.kind === 'player') {
+    const label = formatWinner(result.winner, (id) => game.state.players.find((p) => p.id === id)?.name ?? id)
+    console.log(`Winner: ${label}`)
   } else {
     console.log('No winner.')
   }

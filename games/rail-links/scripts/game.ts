@@ -1,4 +1,12 @@
-import { connected, GeneratorGame, option, type DecisionRequest, type Seat } from '@boardsmith/core'
+import {
+  connected,
+  GeneratorGame,
+  option,
+  playerWinner,
+  type DecisionRequest,
+  type Seat,
+  type Winner,
+} from '@boardsmith/core'
 
 const COLORS = ['blue', 'red', 'green', 'yellow', 'black', 'orange', 'white'] as const
 type Color = (typeof COLORS)[number] | 'wild'
@@ -60,7 +68,7 @@ export interface RailView {
   openRoutes: Array<RouteDef & { owner: string | null }>
   scores: Record<string, number>
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   log: string[]
 }
 
@@ -208,7 +216,7 @@ export class RailLinks extends GeneratorGame<RailView> {
   private scoreAll(): void {
     const ranked = [...this.seats].sort((a, b) => this.score(b) - this.score(a))
     for (const s of ranked) this.note(`${s.name} scores ${this.score(s)}.`)
-    this.finish(ranked[0]?.id ?? null)
+    this.finish(ranked[0] ? playerWinner(ranked[0].id) : null)
   }
 
   private drawTrain(): TrainCard | null {

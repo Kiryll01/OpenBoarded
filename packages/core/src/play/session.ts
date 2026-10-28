@@ -4,11 +4,12 @@
  */
 
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
+import type { Winner } from '../types/winner.js'
 
 export interface DriveResult {
   pendingDecision: DecisionRequest | null
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   log: string[]
 }
 

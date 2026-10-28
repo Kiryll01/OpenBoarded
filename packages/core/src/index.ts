@@ -36,7 +36,17 @@ export type {
   PlayerView,
   PropDefinition,
   StatDefinition,
+  Winner,
 } from './types/state.js'
+
+export {
+  allWinner,
+  drawWinner,
+  formatWinner,
+  playerWinner,
+  teamWinner,
+  winnerSeatId,
+} from './types/winner.js'
 
 export type {
   DecisionRequest,

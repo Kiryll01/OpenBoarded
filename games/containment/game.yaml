@@ -1,8 +1,7 @@
 # Containment — Pandemic-like cooperative. Invented names. No Pandemic trademarks.
 # STATUS: Playable via scripts/ until the engine interprets this file.
 #
-# Shared win/lose: winner is "all" or null. The engine's winner: string | null
-# currently models a single seat; cooperative outcomes are a core gap (see survey).
+# Shared win/lose: winner is { kind: 'all' } or null (shared loss).
 
 game: Containment
 players: { min: 2, max: 4 }

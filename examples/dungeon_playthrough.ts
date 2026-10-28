@@ -3,7 +3,7 @@
  *
  *   npm run playthrough
  */
-import { driveSync } from '@boardsmith/core'
+import { driveSync, winnerSeatId } from '@boardsmith/core'
 import {
   allBots,
   beatPolicy,
@@ -65,7 +65,9 @@ function main(): void {
   console.log()
   console.log(renderView(scripted.view('you')))
   console.log()
-  console.log(`  Winner: ${scripted.state.players.find((p) => p.id === scripted.state.winner)?.name ?? 'none'}`)
+  console.log(
+    `  Winner: ${scripted.state.players.find((p) => p.id === winnerSeatId(scripted.state.winner))?.name ?? 'none'}`,
+  )
 
   banner('PART B — Beat checklist from the scripted game')
   const { log } = runScriptedBeats()
@@ -98,7 +100,7 @@ function main(): void {
   console.log()
   console.log(renderView(bots.view('you')))
   console.log()
-  const winner = bots.state.players.find((p) => p.id === bots.state.winner)
+  const winner = bots.state.players.find((p) => p.id === winnerSeatId(bots.state.winner))
   console.log(`  Winner: ${winner?.name ?? 'none'}  ·  ${bots.state.round} rounds`)
   console.log()
 }

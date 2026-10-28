@@ -5,6 +5,8 @@
 
 import { SeededRng } from '../rng.js'
 import type { DecisionAnswer, DecisionOption, DecisionRequest } from '../types/decisions.js'
+import type { Winner } from '../types/winner.js'
+import { formatWinner } from '../types/winner.js'
 import type { DriveResult, Playable } from './session.js'
 
 export interface Seat {
@@ -20,7 +22,7 @@ export interface GeneratorGameOptions {
 
 export interface SessionState {
   players: Seat[]
-  winner: string | null
+  winner: Winner | null
   ended: boolean
   log: string[]
 }
@@ -63,7 +65,7 @@ export abstract class GeneratorGame<TView> implements Playable<TView> {
   readonly players: Seat[]
   readonly log: string[] = []
   ended = false
-  winner: string | null = null
+  winner: Winner | null = null
 
   private seq = 0
   private gen: Generator<DecisionRequest, void, unknown> | null = null
@@ -109,15 +111,23 @@ export abstract class GeneratorGame<TView> implements Playable<TView> {
     this.log.push(line)
   }
 
-  protected finish(winner: string | null): void {
+  protected finish(winner: Winner | null): void {
     this.ended = true
     this.winner = winner
-    if (winner === 'all') this.note('All players win.')
-    else if (winner) {
-      const name = this.players.find((p) => p.id === winner)?.name ?? winner
-      this.note(`${name} wins.`)
-    } else {
+    if (winner?.kind === 'all') {
+      this.note('All players win.')
+    } else if (winner?.kind === 'draw') {
       this.note('Draw.')
+    } else if (winner?.kind === 'team') {
+      const names = winner.ids.map((id) => this.players.find((p) => p.id === id)?.name ?? id)
+      this.note(`Team (${names.join(', ')}) wins.`)
+    } else if (winner?.kind === 'player' && winner.ids.length > 0) {
+      const names = winner.ids.map((id) => this.players.find((p) => p.id === id)?.name ?? id)
+      this.note(`${names.join(', ')} wins.`)
+    } else if (winner) {
+      this.note(`${formatWinner(winner)} wins.`)
+    } else {
+      this.note('No winner.')
     }
   }
 

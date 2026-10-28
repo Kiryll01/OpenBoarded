@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DecisionRequest } from '../types/decisions.js'
+import { playerWinner } from '../types/winner.js'
 import { driveSync, legalActionBot, type Playable } from './session.js'
 
 test('driveSync asks the matching controller until the game ends', () => {
@@ -25,7 +26,7 @@ test('driveSync asks the matching controller until the game ends', () => {
           log: [],
         }
       }
-      return { pendingDecision: null, ended: true, winner: 'p1', log: ['done'] }
+      return { pendingDecision: null, ended: true, winner: playerWinner('p1'), log: ['done'] }
     },
     view(playerId) {
       return playerId
@@ -37,7 +38,7 @@ test('driveSync asks the matching controller until the game ends', () => {
   })
   assert.deepEqual(asked, ['from-p1', 'from-p2'])
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'p1')
+  assert.deepEqual(result.winner, { kind: 'player', ids: ['p1'] })
 })
 
 test('legalActionBot takes the first enabled option', () => {

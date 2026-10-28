@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DecisionRequest } from '../types/decisions.js'
+import { playerWinner } from '../types/winner.js'
 import { GeneratorGame, option } from './generator.js'
 import { driveSync, legalActionBot } from './session.js'
 
@@ -16,7 +17,7 @@ class TwoPick extends GeneratorGame<{ n: number }> {
     assert.equal((first as { op: string }).op, 'take')
     this.n = 1
     yield* this.ask(b.id, 'pick', [option({ op: 'take' }, 'take')])
-    this.finish(a.id)
+    this.finish(playerWinner(a.id))
   }
 }
 
@@ -33,6 +34,6 @@ test('GeneratorGame pauses twice then ends', () => {
     b: { decide: legalActionBot },
   })
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'a')
+  assert.deepEqual(result.winner, { kind: 'player', ids: ['a'] })
   assert.equal(game.n, 1)
 })

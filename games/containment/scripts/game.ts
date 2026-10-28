@@ -1,4 +1,12 @@
-import { adjacency, GeneratorGame, option, type DecisionRequest, type Seat } from '@boardsmith/core'
+import {
+  adjacency,
+  allWinner,
+  GeneratorGame,
+  option,
+  type DecisionRequest,
+  type Seat,
+  type Winner,
+} from '@boardsmith/core'
 
 const CITIES = ['lab', 'harbor', 'market', 'slums'] as const
 type City = (typeof CITIES)[number]
@@ -35,7 +43,7 @@ export interface ContainView {
   outbreaks: number
   locations: Record<string, City>
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   log: string[]
 }
 
@@ -183,7 +191,7 @@ export class Containment extends GeneratorGame<ContainView> {
   private checkWin(): boolean {
     if (this.cured.blue && this.cured.red) {
       this.note('Both diseases contained.')
-      this.finish('all')
+      this.finish(allWinner())
       return true
     }
     return false
