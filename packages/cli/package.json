@@ -4,7 +4,7 @@
   "description": "OpenBoarded terminal client — loads packs, does not own game rules",
   "type": "module",
   "bin": {
-    "openboarded": "./src/play.ts"
+    "openboarded": "./src/index.ts"
   },
   "scripts": {
     "play": "tsx src/play.ts",
