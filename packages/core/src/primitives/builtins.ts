@@ -1,3 +1,6 @@
+import type { UndirectedEdge } from '../board/graph.js'
+import { adjacency, connected, longestPath } from '../board/graph.js'
+import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
 import type { EffectNode, Modifier } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
 import {
@@ -469,6 +472,124 @@ export function registerBuiltins(): void {
       })
       return resolveMany(from, picked)
     },
+  })
+
+  // --- Board / graph primitives (BOO-154) ------------------------------------
+
+  definePrimitive({
+    name: 'line_of',
+    params: {
+      n: { type: { kind: 'number' } },
+      cells: { type: LIST_ANY, optional: true },
+      width: { type: { kind: 'number' }, optional: true },
+      height: { type: { kind: 'number' }, optional: true },
+    },
+    returns: { kind: 'any' },
+    run(_ctx, args) {
+      const n = Math.floor(asNumber(args['n']))
+      const width = args['width'] === undefined ? n : Math.floor(asNumber(args['width']))
+      const height = args['height'] === undefined ? n : Math.floor(asNumber(args['height']))
+      const lines = winningLines(width, height, n)
+      if (args['cells'] === undefined) return lines
+      return lineWinner(asList(args['cells']) as Array<unknown | null>, lines)
+    },
+  })
+
+  definePrimitive({
+    name: 'winningLines',
+    params: {
+      width: { type: { kind: 'number' } },
+      height: { type: { kind: 'number' } },
+      n: { type: { kind: 'number' } },
+    },
+    returns: LIST_ANY,
+    run(_ctx, args) {
+      return winningLines(
+        Math.floor(asNumber(args['width'])),
+        Math.floor(asNumber(args['height'])),
+        Math.floor(asNumber(args['n'])),
+      )
+    },
+  })
+
+  definePrimitive({
+    name: 'dropInColumn',
+    params: {
+      cells: { type: LIST_ANY },
+      width: { type: { kind: 'number' } },
+      height: { type: { kind: 'number' } },
+      column: { type: { kind: 'number' } },
+    },
+    returns: { kind: 'number' },
+    run(_ctx, args) {
+      return dropInColumn(
+        asList(args['cells']) as Array<unknown | null>,
+        Math.floor(asNumber(args['width'])),
+        Math.floor(asNumber(args['height'])),
+        Math.floor(asNumber(args['column'])),
+      )
+    },
+  })
+
+  definePrimitive({
+    name: 'connected',
+    params: {
+      from: { type: { kind: 'any' } },
+      to: { type: { kind: 'any' } },
+      using: { type: LIST_ANY },
+    },
+    returns: { kind: 'boolean' },
+    run(_ctx, args) {
+      return connected(
+        asEdges(asList(args['using'])),
+        asString(args['from']),
+        asString(args['to']),
+      )
+    },
+  })
+
+  definePrimitive({
+    name: 'longestPath',
+    params: {
+      edges: { type: LIST_ANY },
+    },
+    returns: { kind: 'number' },
+    run(_ctx, args) {
+      return longestPath(asEdges(asList(args['edges'])))
+    },
+  })
+
+  definePrimitive({
+    name: 'adjacency',
+    params: {
+      graph: { type: LIST_ANY },
+    },
+    returns: { kind: 'any' },
+    run(_ctx, args) {
+      const adj = adjacency(asEdges(asList(args['graph'])))
+      const out: Record<string, string[]> = {}
+      for (const [node, neighbors] of adj) out[node] = neighbors
+      return out
+    },
+  })
+}
+
+/** Normalize YAML / binding edge shapes into `{ a, b }` undirected edges. */
+function asEdges(items: unknown[]): UndirectedEdge[] {
+  return items.map((item, i) => {
+    if (Array.isArray(item) && item.length >= 2) {
+      return { a: asString(item[0]), b: asString(item[1]) }
+    }
+    if (item !== null && typeof item === 'object') {
+      const o = item as Record<string, unknown>
+      if (o['a'] !== undefined && o['b'] !== undefined) {
+        return { a: asString(o['a']), b: asString(o['b']) }
+      }
+      if (o['from'] !== undefined && o['to'] !== undefined) {
+        return { a: asString(o['from']), b: asString(o['to']) }
+      }
+    }
+    throw new Error(`Expected edge {a,b} or {from,to} at index ${i}`)
   })
 }
 
