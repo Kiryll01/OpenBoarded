@@ -20,6 +20,7 @@ import { FizzleSignal, PauseError } from './interpreter/signals.js'
 import { SeededRng } from './rng.js'
 import { cloneState } from './state/clone.js'
 import { computeStat } from './stats.js'
+import { evaluateEndCondition } from './end-condition/evaluate.js'
 import './primitives/builtins.js'
 
 export interface Engine {
@@ -229,6 +230,14 @@ class EngineImpl implements Engine {
         askIndex: { n: 0 },
       })
       this.commitDecisions()
+      evaluateEndCondition({
+        state: this.state,
+        definition: this.definition,
+        actor,
+        bindings: this.bindings,
+        log: this.log,
+        rng: this.rng,
+      })
       this.currentEffect = null
       this.currentActor = null
       this.snapshot = null

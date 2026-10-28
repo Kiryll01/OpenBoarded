@@ -3,6 +3,7 @@ import { adjacency, connected, longestPath } from '../board/graph.js'
 import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
 import type { EffectNode, Modifier } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
+import { normalizeWinner } from '../end-condition/evaluate.js'
 import {
   asEntityId,
   asList,
@@ -570,6 +571,36 @@ export function registerBuiltins(): void {
       const out: Record<string, string[]> = {}
       for (const [node, neighbors] of adj) out[node] = neighbors
       return out
+    },
+  })
+
+  // --- End-condition primitive (BOO-152) ------------------------------------
+
+  definePrimitive({
+    name: 'check_end',
+    params: {},
+    returns: { kind: 'boolean' },
+    run(ctx) {
+      if (ctx.state.ended) return false
+      const cond = ctx.definition.endCondition
+      if (cond.kind === 'literal' && !cond.value) return false
+
+      let ended: unknown
+      try {
+        ended = ctx.eval(cond)
+      } catch {
+        return false
+      }
+      if (!isTruthy(ended)) return false
+
+      let winnerRaw: unknown = null
+      try {
+        winnerRaw = ctx.eval(ctx.definition.winner)
+      } catch {
+        winnerRaw = null
+      }
+      ctx.emit({ type: 'game_ended', payload: { winner: normalizeWinner(winnerRaw) } })
+      return true
     },
   })
 }
