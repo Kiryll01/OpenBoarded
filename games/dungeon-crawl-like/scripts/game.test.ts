@@ -130,7 +130,7 @@ test('winning a fight is the only way to reach winLevel', () => {
   const result = driveSync(game, controllers, { maxDecisions: 500 })
   const text = game.state.log.join('\n')
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'you')
+  assert.deepEqual(result.winner, { kind: 'player', ids: ['you'] })
   assert.match(text, /from a kill/)
   assert.equal(game.state.players.find((p) => p.id === 'you')?.level, 3)
 })

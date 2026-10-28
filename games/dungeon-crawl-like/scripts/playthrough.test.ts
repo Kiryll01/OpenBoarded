@@ -9,7 +9,7 @@ test('scripted console playthrough hits every planned beat and finishes with a k
   const missing = missingBeats(log)
   assert.equal(missing.join(', '), '', log.slice(-20).join('\n'))
   assert.equal(game.state.ended, true)
-  assert.equal(game.state.winner, 'you')
+  assert.deepEqual(game.state.winner, { kind: 'player', ids: ['you'] })
   assert.match(log.join('\n'), /from a kill/)
   const snapshot = renderView(game.view('you'))
   assert.match(snapshot, /YOUR HAND/)

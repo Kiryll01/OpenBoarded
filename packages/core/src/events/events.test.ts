@@ -47,6 +47,36 @@ test('entity_created and entity_moved update spaces', () => {
   assert.equal(state.log[0]?.id, 'e1')
 })
 
+test('game_ended accepts tagged winners and legacy string payloads', () => {
+  const tagged = blank()
+  applyEvent(tagged, {
+    id: 'e1',
+    timestamp: 1,
+    type: 'game_ended',
+    payload: { winner: { kind: 'all' } },
+  })
+  assert.equal(tagged.ended, true)
+  assert.deepEqual(tagged.winner, { kind: 'all' })
+
+  const legacy = blank()
+  applyEvent(legacy, {
+    id: 'e1',
+    timestamp: 1,
+    type: 'game_ended',
+    payload: { winner: 'p1' },
+  })
+  assert.deepEqual(legacy.winner, { kind: 'player', ids: ['p1'] })
+
+  const draw = blank()
+  applyEvent(draw, {
+    id: 'e1',
+    timestamp: 1,
+    type: 'game_ended',
+    payload: { winner: 'draw' },
+  })
+  assert.deepEqual(draw.winner, { kind: 'draw' })
+})
+
 test('custom:combat_end expires until-event modifiers', () => {
   const state = blank()
   const modifier: Modifier = {
@@ -86,7 +116,7 @@ test('registered custom event strategy replaces the default expiry', () => {
     scope: { type: 'until_event', event: 'strategy_probe' },
   })
   registerEventStrategy('custom:strategy_probe', (s) => {
-    s.winner = 'extension'
+    s.winner = { kind: 'player', ids: ['extension'] }
   })
   applyEvent(state, {
     id: 'e1',
@@ -94,7 +124,7 @@ test('registered custom event strategy replaces the default expiry', () => {
     type: 'custom:strategy_probe',
     payload: {},
   })
-  assert.equal(state.winner, 'extension')
+  assert.deepEqual(state.winner, { kind: 'player', ids: ['extension'] })
   assert.equal(state.modifiers.length, 1)
 })
 

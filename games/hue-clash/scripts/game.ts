@@ -1,4 +1,11 @@
-import { GeneratorGame, option, type DecisionRequest, type Seat } from '@boardsmith/core'
+import {
+  GeneratorGame,
+  option,
+  playerWinner,
+  type DecisionRequest,
+  type Seat,
+  type Winner,
+} from '@boardsmith/core'
 
 const COLORS = ['red', 'yellow', 'green', 'blue'] as const
 type Color = (typeof COLORS)[number] | 'wild'
@@ -18,7 +25,7 @@ export interface HueView {
   hand: HueCard[]
   handCounts: Record<string, number>
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   log: string[]
 }
 
@@ -98,7 +105,7 @@ export class HueClash extends GeneratorGame<HueView> {
         yield* this.resolvePlay(player.id, card)
       }
       if ((this.hands.get(player.id)?.length ?? 0) === 0) {
-        this.finish(player.id)
+        this.finish(playerWinner(player.id))
         return
       }
       this.advance()
@@ -106,7 +113,7 @@ export class HueClash extends GeneratorGame<HueView> {
     if (!this.ended) {
       const best = [...this.players].sort((a, b) => (this.hands.get(a.id)?.length ?? 0) - (this.hands.get(b.id)?.length ?? 0))[0]
       this.note('Turn cap — fewest cards wins.')
-      this.finish(best?.id ?? null)
+      this.finish(best ? playerWinner(best.id) : null)
     }
   }
 

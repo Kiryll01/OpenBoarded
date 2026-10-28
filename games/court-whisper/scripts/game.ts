@@ -1,4 +1,11 @@
-import { GeneratorGame, option, type DecisionRequest, type Seat } from '@boardsmith/core'
+import {
+  GeneratorGame,
+  option,
+  playerWinner,
+  type DecisionRequest,
+  type Seat,
+  type Winner,
+} from '@boardsmith/core'
 
 interface RankDef {
   rank: number
@@ -36,7 +43,7 @@ export interface WhisperView {
   alive: Array<{ id: string; name: string; discarded: string[]; protected: boolean; handCount: number }>
   deckCount: number
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   log: string[]
 }
 
@@ -94,13 +101,13 @@ export class CourtWhisper extends GeneratorGame<WhisperView> {
     while (!this.ended) {
       const alive = this.seats.filter((s) => s.alive)
       if (alive.length <= 1) {
-        this.finish(alive[0]?.id ?? null)
+        this.finish(alive[0] ? playerWinner(alive[0].id) : null)
         return
       }
       if (this.deck.length === 0) {
         this.note('Deck empty — highest hand wins.')
         const ranked = [...alive].sort((a, b) => (b.hand[0]?.rank ?? 0) - (a.hand[0]?.rank ?? 0))
-        this.finish(ranked[0]?.id ?? null)
+        this.finish(ranked[0] ? playerWinner(ranked[0].id) : null)
         return
       }
       const seat = this.seats[this.current]!
@@ -112,7 +119,7 @@ export class CourtWhisper extends GeneratorGame<WhisperView> {
         yield* this.playCard(seat)
         if (!this.ended && this.seats.filter((s) => s.alive).length <= 1) {
           const last = this.seats.find((s) => s.alive)
-          this.finish(last?.id ?? null)
+          this.finish(last ? playerWinner(last.id) : null)
           return
         }
       }

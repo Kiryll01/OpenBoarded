@@ -1,4 +1,12 @@
-import { SeededRng, type DecisionAnswer, type DecisionOption, type DecisionRequest, type DriveResult } from '@boardsmith/core'
+import {
+  SeededRng,
+  playerWinner,
+  winnerSeatId,
+  type DecisionAnswer,
+  type DecisionOption,
+  type DecisionRequest,
+  type DriveResult,
+} from '@boardsmith/core'
 import { loadCatalog, type Catalog } from './catalog.js'
 import {
   bigItemLimit,
@@ -133,7 +141,8 @@ export class DungeonGame {
   view(playerId: string): DungeonView {
     const me = seat(this.state, playerId)
     const pending = this.pending?.player === playerId ? this.pending : null
-    const winner = this.state.winner ? seat(this.state, this.state.winner) : null
+    const winnerId = winnerSeatId(this.state.winner)
+    const winner = winnerId ? seat(this.state, winnerId) : null
     return {
       forPlayer: playerId,
       turn: this.state.turn,
@@ -1102,7 +1111,7 @@ export class DungeonGame {
     this.note(`${player.name} is now level ${player.level}${source === 'kill' ? ' (from a kill)' : ''}.`)
     if (player.level >= this.state.winLevel) {
       this.state.ended = true
-      this.state.winner = player.id
+      this.state.winner = playerWinner(player.id)
       this.note(`${player.name} wins the dungeon!`)
     }
   }
@@ -1111,7 +1120,7 @@ export class DungeonGame {
     const best = [...this.state.players].sort((a, b) => b.level - a.level)[0]
     if (!best) return
     this.state.ended = true
-    this.state.winner = best.id
+    this.state.winner = playerWinner(best.id)
     this.note(`${best.name} is declared the winner at level ${best.level}.`)
   }
 

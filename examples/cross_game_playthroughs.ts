@@ -5,7 +5,14 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { driveSync, type Controller, type DecisionRequest, type Playable } from '@boardsmith/core'
+import {
+  driveSync,
+  formatWinner,
+  type Controller,
+  type DecisionRequest,
+  type Playable,
+  type Winner,
+} from '@boardsmith/core'
 import { botDecide as dungeonBot, createGame as createDungeon } from '../games/dungeon-crawl-like/scripts/index.js'
 import { botDecide as tttBot, createGame as createTtt } from '../games/tic-tac-toe/scripts/index.js'
 import { botDecide as hueBot, createGame as createHue } from '../games/hue-clash/scripts/index.js'
@@ -29,7 +36,7 @@ export interface SurveyRow {
   pack: string
   seed: string
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   decisions: number
   beats: string[]
 }
@@ -112,7 +119,7 @@ if (isMain) {
   console.log('pack                 seed            ended  winner      decisions  beats')
   for (const row of rows) {
     console.log(
-      `${row.pack.padEnd(20)} ${row.seed.padEnd(15)} ${String(row.ended).padEnd(6)} ${(row.winner ?? '—').padEnd(10)} ${String(row.decisions).padStart(9)}  ${row.beats.join(',')}`,
+      `${row.pack.padEnd(20)} ${row.seed.padEnd(15)} ${String(row.ended).padEnd(6)} ${formatWinner(row.winner).padEnd(10)} ${String(row.decisions).padStart(9)}  ${row.beats.join(',')}`,
     )
   }
   if (rows.some((r) => !r.ended)) process.exitCode = 1

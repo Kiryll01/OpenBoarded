@@ -19,6 +19,9 @@ import type {
 } from './concepts.js'
 import type { GameEvent, DecisionLogEntry } from './events.js'
 import type { DecisionRequest } from './decisions.js'
+import type { Winner } from './winner.js'
+
+export type { Winner } from './winner.js'
 
 // ---------------------------------------------------------------------------
 // Game definition — the validated, parsed description of a complete game.
@@ -141,7 +144,8 @@ export interface GameState {
 
   // If the game is over
   ended: boolean
-  winner: string | null    // player id, or null for a draw
+  /** Tagged outcome; null while in progress or on a shared loss. */
+  winner: Winner | null
 }
 
 export interface Player {
@@ -215,7 +219,7 @@ export interface PlayerView {
   pendingDecision: DecisionRequest | null   // null if it's not this player's turn to decide
   flowState: FlowState
   ended: boolean
-  winner: string | null
+  winner: Winner | null
 }
 
 export interface PlayerViewPlayer {

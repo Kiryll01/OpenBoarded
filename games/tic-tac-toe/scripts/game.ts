@@ -1,10 +1,13 @@
 import {
   GeneratorGame,
+  drawWinner,
   lineWinner,
   option,
+  playerWinner,
   winningLines,
   type DecisionRequest,
   type Seat,
+  type Winner,
 } from '@boardsmith/core'
 
 const LINES = winningLines(3, 3, 3)
@@ -16,7 +19,7 @@ export interface TicView {
   board: Array<string | null>
   current: string
   ended: boolean
-  winner: string | null
+  winner: Winner | null
   log: string[]
 }
 
@@ -60,11 +63,11 @@ export class TicTacToe extends GeneratorGame<TicView> {
       this.note(`${player.name} places ${mark} at ${choice.i + 1}.`)
       const won = lineWinner(this.board, LINES)
       if (won) {
-        this.finish(player.id)
+        this.finish(playerWinner(player.id))
         return
       }
       if (this.board.every((c) => c !== null)) {
-        this.finish(null)
+        this.finish(drawWinner())
         return
       }
       this.current = 1 - this.current
