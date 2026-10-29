@@ -354,6 +354,14 @@ export class FlowGame implements Playable<PlayerView> {
 
   private advanceTurn(): void {
     const fs = this.engine.getState().flowState
+    if (fs.remainingTurns !== undefined) {
+      if (fs.remainingTurns <= 0) {
+        this.note('Last-round countdown finished')
+        this.runEffect('end_game(null)')
+        return
+      }
+      fs.remainingTurns -= 1
+    }
     const n = this.players.length
     if (n === 0) return
     const phase = this.currentPhase()

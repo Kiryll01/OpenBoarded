@@ -9,6 +9,7 @@ import { loadGameYamlText } from './load.js'
 import { driveSync, legalActionBot } from '../play/session.js'
 import { definePrimitive, getPrimitive } from '../primitives/registry.js'
 import { asNumber } from '../primitives/values.js'
+import { playerWinner } from '../types/winner.js'
 import { FlowGame } from './game.js'
 
 const LINES = winningLines(3, 3, 3)
@@ -182,7 +183,7 @@ test('flow.turn.steps + choose plays grid marks to a winner', () => {
   })
 
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'alice')
+  assert.deepEqual(result.winner, playerWinner('alice'))
   assert.match(result.log.join('\n'), /Alice wins\./)
   assert.equal(game.flowState.direction, 1)
   assert.equal(game.flowState.skips, 0)
@@ -217,7 +218,7 @@ test('flow step options: choose among legal actions', () => {
   })
 
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'alice')
+  assert.deepEqual(result.winner, playerWinner('alice'))
 })
 
 test('flow state stores direction and skips', () => {

@@ -178,6 +178,11 @@ export interface FlowState {
   direction: number
   /** Pending seats to skip on the next advance (Hue skip / +2). */
   skips: number
+  /**
+   * When set, each turn advance decrements this counter; at ≤0 the game ends
+   * (Rail last-round: a finite number of remaining seats).
+   */
+  remainingTurns?: number
   subflow: SubflowState | null
 }
 

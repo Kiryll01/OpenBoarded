@@ -34,6 +34,7 @@ export type {
   EntityTemplate,
   EntityTableSource,
   EntityTypeDefinition,
+  FlowState,
   GameDefinition,
   GameState,
   PlayerView,
@@ -84,6 +85,7 @@ export {
 } from './primitives/registry.js'
 
 export { registerBuiltins } from './primitives/builtins.js'
+export { skip, reverse, lastRound } from './primitives/turn.js'
 
 // --- Parse / check / load -------------------------------------------------
 
