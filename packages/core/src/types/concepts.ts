@@ -161,9 +161,11 @@ export type TurnOrder =
 export interface Action {
   id: string
   timing: string       // name of the window where this can be played, or 'always'
-  when: Expression | null   // additional condition expression
+  when: Expression | null   // additional condition expression (location gates, etc.)
   cost: Effect | null        // what the player pays to take this action
   effect: Effect | null      // what happens (null = pass / no-op)
+  /** Action-level constraints (must_play, source_gated). Empty when none. */
+  constraints: import('../constraints/types.js').ActionConstraint[]
   // Opt-in undo (DECISIONS.md D18). Default false: the action cannot be undone.
   undoable?: boolean
 }

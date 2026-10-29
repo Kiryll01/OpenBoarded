@@ -3,6 +3,7 @@
  * Windows and deals are ignored here (later issues).
  */
 
+import { parseActionConstraints } from '../constraints/parse.js'
 import { checkEffect } from '../checker/index.js'
 import { ParseError } from '../parser/error.js'
 import { parseExpression, yamlToEffect } from '../parser/index.js'
@@ -182,7 +183,7 @@ function parseAction(
   diagnostics: LoadDiagnostic[],
 ): Action {
   if (raw === null || raw === undefined) {
-    return { id, timing: 'always', when: null, cost: null, effect: null }
+    return { id, timing: 'always', when: null, cost: null, effect: null, constraints: [] }
   }
   if (typeof raw === 'string') {
     return {
@@ -191,11 +192,12 @@ function parseAction(
       when: null,
       cost: null,
       effect: parseEffectNode(raw, at, diagnostics),
+      constraints: [],
     }
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     diagnostics.push({ severity: 'error', file: at, message: `${at} must be a mapping or effect` })
-    return { id, timing: 'always', when: null, cost: null, effect: null }
+    return { id, timing: 'always', when: null, cost: null, effect: null, constraints: [] }
   }
   const o = raw as Record<string, unknown>
   let when: Expression | null = null
@@ -214,7 +216,8 @@ function parseAction(
   }
   const timing = typeof o['timing'] === 'string' ? o['timing'] : 'always'
   const undoable = o['undo'] === true || o['undoable'] === true
-  return { id, timing, when, cost, effect, ...(undoable ? { undoable: true } : {}) }
+  const constraints = parseActionConstraints(o['constraints'], `${at}.constraints`, diagnostics)
+  return { id, timing, when, cost, effect, constraints, ...(undoable ? { undoable: true } : {}) }
 }
 
 function parseEffectNode(

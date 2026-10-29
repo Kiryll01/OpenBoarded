@@ -18,6 +18,7 @@ export function emptyDefinition(overrides: Partial<GameDefinition> = {}): GameDe
     setup: overrides.setup ?? { kind: 'sequence', steps: [] },
     endCondition: overrides.endCondition ?? { kind: 'literal', value: false },
     winner: overrides.winner ?? { kind: 'literal', value: false },
+    constraints: overrides.constraints ?? [],
     ...(overrides.board ? { board: overrides.board } : {}),
     ...(overrides.storyteller ? { storyteller: overrides.storyteller } : {}),
     ...(overrides.botInfo ? { botInfo: overrides.botInfo } : {}),

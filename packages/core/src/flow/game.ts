@@ -5,8 +5,12 @@
  */
 
 import './primitives.js'
+import {
+  evaluateCandidateActions,
+  toDecisionOptions,
+} from '../constraints/evaluate.js'
 import { createEngine, type Engine, type EngineResult } from '../engine.js'
-import { matchOption, option, type Seat } from '../play/generator.js'
+import { matchOption, type Seat } from '../play/generator.js'
 import type { DriveResult, Playable } from '../play/session.js'
 import type { Action, Effect, Expression, Phase, Step, SubflowDefinition } from '../types/concepts.js'
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
@@ -261,10 +265,11 @@ export class FlowGame implements Playable<PlayerView> {
     this.note(`Step ${step.id}`)
 
     if (step.options.length > 0) {
-      const legal = step.options.filter((action) => {
-        if (!action.when) return true
-        return this.isTruthy(this.evalExpr(action.when, actor))
+      const candidates = evaluateCandidateActions(step.options, {
+        bindings: { ...this.bindings, current_player: actor },
+        evalExpr: (expr) => this.evalExpr(expr, actor),
       })
+      const legal = candidates.filter((c) => !c.disabled).map((c) => c.action)
       if (legal.length === 0) {
         this.finishStep(step)
         return null
@@ -280,7 +285,8 @@ export class FlowGame implements Playable<PlayerView> {
         player: actor,
         kind: 'chooseOne',
         prompt: `${this.activePlayerName()}: ${step.id}`,
-        options: legal.map((a) => option(a.id, a.id)),
+        // Disabled options keep DecisionOption reason shape (BOO-159).
+        options: toDecisionOptions(candidates),
       }
       this.pending = { kind: 'options', step, legal, request }
       return this.result(request)

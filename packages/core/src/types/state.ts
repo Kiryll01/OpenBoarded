@@ -62,6 +62,8 @@ export interface GameDefinition {
   endCondition: import('./concepts.js').Expression
   // Winner determination — evaluated when endCondition is true
   winner: import('./concepts.js').Expression
+  /** Game-level constraints (e.g. deny gain_level except from kill). */
+  constraints: import('../constraints/types.js').GameConstraint[]
 }
 
 export interface EntityTypeDefinition {
