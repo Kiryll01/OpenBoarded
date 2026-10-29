@@ -7,7 +7,7 @@
  */
 
 import type { Effect, Entity } from './types/concepts.js'
-import type { GameDefinition, GameState, PlayerView, SpaceView } from './types/state.js'
+import type { GameDefinition, GameState, PlayerView } from './types/state.js'
 import type { DecisionAnswer, DecisionRequest } from './types/decisions.js'
 import type { GameEvent } from './types/events.js'
 import type { Winner } from './types/winner.js'
@@ -20,6 +20,7 @@ import { FizzleSignal, PauseError } from './interpreter/signals.js'
 import { SeededRng } from './rng.js'
 import { cloneState } from './state/clone.js'
 import { computeStat } from './stats.js'
+import { buildPlayerView } from './play/view.js'
 import './primitives/builtins.js'
 
 export interface Engine {
@@ -27,6 +28,7 @@ export interface Engine {
   submitAnswer(answer: DecisionAnswer): EngineResult
   getState(): GameState
   getView(playerId: string): PlayerView
+  getPlayerView(playerId: string): PlayerView
 
   /** Run (or re-run) an effect until the next pause or completion. */
   runEffect(effect: string | Effect, actor: string): EngineResult
@@ -165,43 +167,11 @@ class EngineImpl implements Engine {
   }
 
   getView(playerId: string): PlayerView {
-    const spaces: Record<string, SpaceView> = {}
-    for (const [id, space] of this.state.spaces) {
-      const def = this.definition.spaceDefinitions.find((s) => s.id === id)
-      const visibility = def?.visibility ?? 'public'
-      const hidden = visibility === 'hidden' || (visibility === 'owner' && def?.owner !== playerId)
-      spaces[id] = {
-        id,
-        count: space.entities.length,
-        entities: space.entities.map((eid) => {
-          const entity = this.state.entities.get(eid)
-          if (!entity) {
-            return { id: eid, revealed: false, props: {}, type: 'unknown' }
-          }
-          return {
-            id: eid,
-            revealed: !hidden,
-            props: hidden ? {} : { ...entity.props },
-            type: entity.type,
-          }
-        }),
-      }
-    }
-    return {
-      forPlayer: playerId,
-      players: this.state.players.map((p) => ({
-        id: p.id,
-        name: p.name,
-        stats: {},
-      })),
-      spaces,
-      openWindows: this.state.openWindows.map((w) => w.windowId),
-      pendingDecision:
-        this.state.pendingDecision?.player === playerId ? this.state.pendingDecision : null,
-      flowState: this.state.flowState,
-      ended: this.state.ended,
-      winner: this.state.winner,
-    }
+    return buildPlayerView(this.state, this.definition, playerId)
+  }
+
+  getPlayerView(playerId: string): PlayerView {
+    return buildPlayerView(this.state, this.definition, playerId)
   }
 
   private continueEffect(): EngineResult {
