@@ -98,7 +98,7 @@ class EngineImpl implements Engine {
   startGame(players: { id: string; name: string }[], seed = '0'): EngineResult {
     this.rng = new SeededRng(seed)
     this.state = this.blankState(seed)
-    this.state.players = players.map((p) => ({ ...p, kind: 'human' as const }))
+    this.state.players = players.map((p) => ({ ...p, kind: 'human' as const, status: 'active' as const }))
     this.log.rebind(this.state)
     this.started = true
     this.log.emit({

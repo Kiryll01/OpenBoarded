@@ -354,17 +354,22 @@ export class FlowGame implements Playable<PlayerView> {
 
   private advanceTurn(): void {
     const fs = this.engine.getState().flowState
-    const n = this.players.length
+    const statePlayers = this.engine.getState().players
+    const activePlayers = this.players.filter((p) => {
+      const sp = statePlayers.find((s) => s.id === p.id)
+      return !sp || sp.status === 'active'
+    })
+    const n = activePlayers.length
     if (n === 0) return
     const phase = this.currentPhase()
-    let idx = this.players.findIndex((p) => p.id === fs.activePlayer)
+    let idx = activePlayers.findIndex((p) => p.id === fs.activePlayer)
     if (idx < 0) idx = 0
     const skip = Math.max(0, fs.skips)
     fs.skips = 0
     const steps = 1 + skip
     const dir = fs.direction === 0 ? 1 : fs.direction
     idx = ((idx + dir * steps) % n + n) % n
-    fs.activePlayer = this.players[idx]!.id
+    fs.activePlayer = activePlayers[idx]!.id
     fs.stepIndex = 0
     fs.turn += 1
     if (idx === 0 && dir > 0) fs.round += 1

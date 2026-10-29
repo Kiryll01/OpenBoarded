@@ -148,3 +148,5 @@ export type { FlowGameOptions } from './flow/index.js'
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
 export { adjacency, connected, longestPath } from './board/graph.js'
 export type { UndirectedEdge } from './board/graph.js'
+
+export { lastAlive } from './play/seating.js'

@@ -37,6 +37,7 @@ const knownEventStrategies: Record<KnownEventType, EventStrategy> = {
   deck_shuffled: applyDeckShuffled,
   stat_modified: applyStatModified,
   game_ended: applyGameEnded,
+  player_eliminated: applyPlayerEliminated,
   game_started: ignoreEvent,
   dice_rolled: ignoreEvent,
   decision_requested: ignoreEvent,
@@ -129,6 +130,12 @@ function applyStatModified(state: GameState, payload: EventPayload): void {
 function applyGameEnded(state: GameState, payload: EventPayload): void {
   state.ended = true
   state.winner = parseWinnerPayload(payload['winner'])
+}
+
+function applyPlayerEliminated(state: GameState, payload: EventPayload): void {
+  const id = String(payload['player'])
+  const player = state.players.find((p) => p.id === id)
+  if (player) player.status = 'eliminated'
 }
 
 function applySubflowStarted(state: GameState, payload: EventPayload): void {
