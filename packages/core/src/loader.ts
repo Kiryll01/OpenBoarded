@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { checkEffect } from './checker/index.js'
+import { parseGameConstraints } from './constraints/parse.js'
 import { emptyDefinition } from './definition.js'
 import { parseFlowSection, parseSubflowsSection } from './flow/parse.js'
 import { ParseError } from './parser/error.js'
@@ -109,6 +110,7 @@ export function loadGameYamlText(
   const { endCondition, winner } = parseEnd(doc['end'], file, diagnostics)
   const flow = parseFlowSection(doc['flow'], file, diagnostics)
   const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
+  const constraints = parseGameConstraints(doc['constraints'], `${file}:constraints`, diagnostics)
 
   const gameDir = options.gameDir ?? path.dirname(file)
   const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics)
@@ -131,6 +133,7 @@ export function loadGameYamlText(
     subflows,
     endCondition,
     winner,
+    constraints,
   })
 
   return {

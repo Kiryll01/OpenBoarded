@@ -1,6 +1,7 @@
 import type { UndirectedEdge } from '../board/graph.js'
 import { adjacency, connected, longestPath } from '../board/graph.js'
 import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
+import { evaluateAfterGain } from '../constraints/evaluate.js'
 import type { EffectNode, Modifier } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
 import { normalizeWinner } from '../end-condition/evaluate.js'
@@ -50,12 +51,42 @@ export function registerBuiltins(): void {
       target: { type: { kind: 'entity' } },
       stat: { type: { kind: 'stat' } },
       amount: { type: { kind: 'number' } },
+      source: { type: { kind: 'string' }, optional: true },
     },
     returns: { kind: 'number' },
     run(ctx, args) {
       const target = asEntityId(args['target'])
       const stat = asString(args['stat'])
       const amount = asNumber(args['amount'])
+      const source =
+        args['source'] === undefined ? undefined : asString(args['source'])
+      const current = ctx.getStat(stat, target)
+      const resultLevel = current + amount
+
+      // Evaluate game-level deny constraints after gain candidate (BOO-159).
+      const { evaluateAfterGain } = requireAfterGain()
+      const gainCheck = evaluateAfterGain(ctx.definition.constraints ?? [], {
+        targets: ['gain', 'gain_level', stat],
+        bindings: {
+          source: source ?? null,
+          result_level: resultLevel,
+          amount,
+          stat,
+          target,
+        },
+        evalExpr: (expr) =>
+          ctx.eval(expr, {
+            source: source ?? null,
+            result_level: resultLevel,
+            amount,
+            stat,
+            target,
+          }),
+      })
+      if (!gainCheck.allowed) {
+        return current
+      }
+
       const modifier: Modifier = {
         id: `mod_${ctx.state.modifiers.length + 1}`,
         statId: stat,
