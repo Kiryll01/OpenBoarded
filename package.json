@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "boardsmith",
   "version": "0.0.1",
   "description": "Headless, transport-agnostic board game logic library",
@@ -14,6 +14,8 @@
     "typecheck": "npm run typecheck --workspaces && tsc -p tsconfig.json && tsc -p games/tsconfig.json",
     "demo": "tsx examples/rage_potion_demo.ts",
     "play": "tsx packages/cli/src/play.ts",
+    "check": "tsx packages/cli/src/check.ts",
+    "sim": "tsx packages/cli/src/sim.ts",
     "playthrough": "tsx examples/dungeon_playthrough.ts",
     "survey": "tsx examples/cross_game_playthroughs.ts"
   },
@@ -33,3 +35,4 @@
   },
   "license": "MIT"
 }
+

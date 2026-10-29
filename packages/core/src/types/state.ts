@@ -50,6 +50,8 @@ export interface GameDefinition {
   windowDefinitions: Window[]
   // Named deal templates
   dealDefinitions: Deal[]
+  // Game-level triggers active for the entire game
+  triggers: Trigger[]
   // Optional spatial topology. Absent for non-board games (DECISIONS.md D22).
   board?: Board
   // Optional storyteller / npc actor (DECISIONS.md D23).
@@ -62,6 +64,8 @@ export interface GameDefinition {
   endCondition: import('./concepts.js').Expression
   // Winner determination — evaluated when endCondition is true
   winner: import('./concepts.js').Expression
+  /** Game-level constraints (e.g. deny gain_level except from kill). */
+  constraints: import('../constraints/types.js').GameConstraint[]
 }
 
 export interface EntityTypeDefinition {
@@ -153,6 +157,8 @@ export interface Player {
   name: string
   // human | bot | storyteller (DECISIONS.md D20, D23)
   kind: 'human' | 'bot' | 'storyteller'
+  // Seat lifecycle: active in turn order, eliminated but still in game, or out of round
+  status: 'active' | 'eliminated' | 'out_of_round'
 }
 
 export interface SpaceState {
@@ -178,6 +184,11 @@ export interface FlowState {
   direction: number
   /** Pending seats to skip on the next advance (Hue skip / +2). */
   skips: number
+  /**
+   * When set, each turn advance decrements this counter; at ≤0 the game ends
+   * (Rail last-round: a finite number of remaining seats).
+   */
+  remainingTurns?: number
   subflow: SubflowState | null
 }
 

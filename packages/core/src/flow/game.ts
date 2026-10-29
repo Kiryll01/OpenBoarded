@@ -5,8 +5,12 @@
  */
 
 import './primitives.js'
+import {
+  evaluateCandidateActions,
+  toDecisionOptions,
+} from '../constraints/evaluate.js'
 import { createEngine, type Engine, type EngineResult } from '../engine.js'
-import { matchOption, option, type Seat } from '../play/generator.js'
+import { matchOption, type Seat } from '../play/generator.js'
 import type { DriveResult, Playable } from '../play/session.js'
 import type { Action, Effect, Expression, Phase, Step, SubflowDefinition } from '../types/concepts.js'
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
@@ -14,6 +18,7 @@ import type { GameDefinition, PlayerView } from '../types/state.js'
 import { evalEffect } from '../interpreter/eval.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
+import { parseExpression } from '../parser/index.js'
 
 export interface FlowGameOptions {
   definition: GameDefinition
@@ -132,6 +137,7 @@ export class FlowGame implements Playable<PlayerView> {
     this.note(`${this.activePlayerName()} chooses ${actionId}`)
     if (action?.effect) {
       this.activeStep = step
+      if (action.undoable) this.engine.markNextEffectUndoable()
       const run = this.runEffect(action.effect)
       if (run.pendingDecision) {
         this.pending = { kind: 'engine' }
@@ -260,10 +266,11 @@ export class FlowGame implements Playable<PlayerView> {
     this.note(`Step ${step.id}`)
 
     if (step.options.length > 0) {
-      const legal = step.options.filter((action) => {
-        if (!action.when) return true
-        return this.isTruthy(this.evalExpr(action.when, actor))
+      const candidates = evaluateCandidateActions(step.options, {
+        bindings: { ...this.bindings, current_player: actor },
+        evalExpr: (expr) => this.evalExpr(expr, actor),
       })
+      const legal = candidates.filter((c) => !c.disabled).map((c) => c.action)
       if (legal.length === 0) {
         this.finishStep(step)
         return null
@@ -279,7 +286,8 @@ export class FlowGame implements Playable<PlayerView> {
         player: actor,
         kind: 'chooseOne',
         prompt: `${this.activePlayerName()}: ${step.id}`,
-        options: legal.map((a) => option(a.id, a.id)),
+        // Disabled options keep DecisionOption reason shape (BOO-159).
+        options: toDecisionOptions(candidates),
       }
       this.pending = { kind: 'options', step, legal, request }
       return this.result(request)
@@ -354,17 +362,30 @@ export class FlowGame implements Playable<PlayerView> {
 
   private advanceTurn(): void {
     const fs = this.engine.getState().flowState
-    const n = this.players.length
+    if (fs.remainingTurns !== undefined) {
+      if (fs.remainingTurns <= 0) {
+        this.note('Last-round countdown finished')
+        this.runEffect(parseExpression('end_game(null)'))
+        return
+      }
+      fs.remainingTurns -= 1
+    }
+    const statePlayers = this.engine.getState().players
+    const activePlayers = this.players.filter((p) => {
+      const sp = statePlayers.find((s) => s.id === p.id)
+      return !sp || sp.status === 'active'
+    })
+    const n = activePlayers.length
     if (n === 0) return
     const phase = this.currentPhase()
-    let idx = this.players.findIndex((p) => p.id === fs.activePlayer)
+    let idx = activePlayers.findIndex((p) => p.id === fs.activePlayer)
     if (idx < 0) idx = 0
     const skip = Math.max(0, fs.skips)
     fs.skips = 0
     const steps = 1 + skip
     const dir = fs.direction === 0 ? 1 : fs.direction
     idx = ((idx + dir * steps) % n + n) % n
-    fs.activePlayer = this.players[idx]!.id
+    fs.activePlayer = activePlayers[idx]!.id
     fs.stepIndex = 0
     fs.turn += 1
     if (idx === 0 && dir > 0) fs.round += 1

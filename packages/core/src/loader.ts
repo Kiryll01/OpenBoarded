@@ -14,12 +14,19 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { checkEffect } from './checker/index.js'
+import { parseGameConstraints } from './constraints/parse.js'
 import { emptyDefinition } from './definition.js'
+import {
+  compileCardEffect,
+  COMPILED_EFFECT_KEY,
+  COMPILED_BAD_STUFF_KEY,
+  COMPILED_ON_PLAY_KEY,
+} from './effects/compile.js'
 import { parseFlowSection, parseSubflowsSection } from './flow/parse.js'
 import { ParseError } from './parser/error.js'
 import { parseEffect, parseExpression, yamlToEffect } from './parser/index.js'
 import { loadYamlTable, TableLoadError } from './table/index.js'
-import type { EffectNode, Expression, Rule, RuleValue, Space, SpaceType, SpaceVisibility } from './types/concepts.js'
+import type { EffectNode, Expression, Rule, RuleValue, Space, SpaceType, SpaceVisibility, Trigger } from './types/concepts.js'
 import type {
   EntityTableSource,
   EntityTemplate,
@@ -109,6 +116,8 @@ export function loadGameYamlText(
   const { endCondition, winner } = parseEnd(doc['end'], file, diagnostics)
   const flow = parseFlowSection(doc['flow'], file, diagnostics)
   const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
+  const constraints = parseGameConstraints(doc['constraints'], `${file}:constraints`, diagnostics)
+  const triggers = parseTriggerList(doc['triggers'], file, diagnostics, 'game')
 
   const gameDir = options.gameDir ?? path.dirname(file)
   const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics)
@@ -131,6 +140,8 @@ export function loadGameYamlText(
     subflows,
     endCondition,
     winner,
+    constraints,
+    triggers,
   })
 
   return {
@@ -407,12 +418,13 @@ function buildEntityType(
     : []
   const tables = parseTableSources(o['tables'], `entities.${type}`, file, diagnostics)
   const playBehavior = parsePlayBehavior(o['play_behavior'] ?? o['playBehavior'])
+  const entityTriggers = parseTriggerList(o['triggers'], file, diagnostics, type)
   const def: EntityTypeDefinition = {
     type,
     tags,
     props,
     actions: [],
-    triggers: [],
+    triggers: entityTriggers,
   }
   if (playBehavior) def.playBehavior = playBehavior
   if (tables.length > 0) def.tables = tables
@@ -544,7 +556,7 @@ function loadEntityTables(
           continue
         }
         seen.add(row.id)
-        templates.push(row)
+        templates.push(compileTemplateEffects(row))
       }
     } catch (err) {
       if (err instanceof TableLoadError) {
@@ -555,6 +567,35 @@ function loadEntityTables(
     }
   }
   return templates
+}
+
+/** Compile effect/bad_stuff/on_play YAML fields to primitive ASTs in-place. */
+function compileTemplateEffects(template: EntityTemplate): EntityTemplate {
+  const raw = template.props
+  if (
+    raw[COMPILED_EFFECT_KEY] !== undefined ||
+    raw[COMPILED_BAD_STUFF_KEY] !== undefined ||
+    raw[COMPILED_ON_PLAY_KEY] !== undefined
+  ) {
+    return template
+  }
+  const props = { ...raw }
+  const fields: Array<[string, string]> = [
+    ['effect', COMPILED_EFFECT_KEY],
+    ['bad_stuff', COMPILED_BAD_STUFF_KEY],
+    ['on_play', COMPILED_ON_PLAY_KEY],
+  ]
+  for (const [srcKey, destKey] of fields) {
+    const value = props[srcKey]
+    if (value !== undefined && value !== null) {
+      try {
+        props[destKey] = compileCardEffect(value)
+      } catch {
+        // leave uncompiled if the effect fails to parse
+      }
+    }
+  }
+  return { ...template, props }
 }
 
 // ---------------------------------------------------------------------------
@@ -626,6 +667,67 @@ function parseLooseExpression(
     }
   }
   return { kind: 'literal', value: false }
+}
+
+// ---------------------------------------------------------------------------
+// Triggers
+// ---------------------------------------------------------------------------
+
+function parseTriggerList(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+  defaultSource: string,
+): Trigger[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) {
+    diagnostics.push({ severity: 'error', file, message: 'triggers must be a list' })
+    return []
+  }
+  const triggers: Trigger[] = []
+  for (const [i, item] of raw.entries()) {
+    try {
+      triggers.push(parseTrigger(item, file, i, defaultSource))
+    } catch (err) {
+      pushCaught(diagnostics, file, err)
+    }
+  }
+  return triggers
+}
+
+function parseTrigger(
+  raw: unknown,
+  file: string,
+  index: number,
+  defaultSource: string,
+): Trigger {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`triggers[${index}] must be a mapping`)
+  }
+  const o = raw as Record<string, unknown>
+  const id = String(o['id'] ?? `trigger_${index}`)
+  const on = String(o['on'] ?? '')
+  if (!on) throw new Error(`triggers[${index}] missing "on" field`)
+  const mode: Trigger['mode'] = o['mode'] === 'instead' ? 'instead' : 'after'
+  const source = String(o['source'] ?? defaultSource)
+
+  let effect: EffectNode = { kind: 'sequence', steps: [] }
+  if (o['effect'] !== undefined) {
+    try {
+      effect = typeof o['effect'] === 'string'
+        ? parseEffect(o['effect'])
+        : yamlToEffect(o['effect'])
+    } catch (err) {
+      throw new Error(`triggers[${index}].effect: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  let when: Expression | null = null
+  if (o['when'] !== undefined) {
+    when = parseLooseExpression(o['when'], `${file}:triggers[${index}].when`)
+  }
+
+  return { id, on, when, mode, effect, source }
 }
 
 // ---------------------------------------------------------------------------

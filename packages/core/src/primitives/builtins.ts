@@ -1,8 +1,11 @@
+import { registerDealPrimitives } from '../deals/deal.js'
 import type { UndirectedEdge } from '../board/graph.js'
 import { adjacency, connected, longestPath } from '../board/graph.js'
 import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
+import { evaluateAfterGain } from '../constraints/evaluate.js'
 import type { EffectNode, Modifier } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
+import { normalizeWinner } from '../end-condition/evaluate.js'
 import {
   asEntityId,
   asList,
@@ -13,6 +16,7 @@ import {
   labelOf,
   valueOf,
 } from './values.js'
+import { registerCostPrimitives } from './cost.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -49,12 +53,41 @@ export function registerBuiltins(): void {
       target: { type: { kind: 'entity' } },
       stat: { type: { kind: 'stat' } },
       amount: { type: { kind: 'number' } },
+      source: { type: { kind: 'string' }, optional: true },
     },
     returns: { kind: 'number' },
     run(ctx, args) {
       const target = asEntityId(args['target'])
       const stat = asString(args['stat'])
       const amount = asNumber(args['amount'])
+      const source =
+        args['source'] === undefined ? undefined : asString(args['source'])
+      const current = ctx.getStat(stat, target)
+      const resultLevel = current + amount
+
+      // Evaluate game-level deny constraints after gain candidate (BOO-159).
+      const gainCheck = evaluateAfterGain(ctx.definition.constraints ?? [], {
+        targets: ['gain', 'gain_level', stat],
+        bindings: {
+          source: source ?? null,
+          result_level: resultLevel,
+          amount,
+          stat,
+          target,
+        },
+        evalExpr: (expr) =>
+          ctx.eval(expr, {
+            source: source ?? null,
+            result_level: resultLevel,
+            amount,
+            stat,
+            target,
+          }),
+      })
+      if (!gainCheck.allowed) {
+        return current
+      }
+
       const modifier: Modifier = {
         id: `mod_${ctx.state.modifiers.length + 1}`,
         statId: stat,
@@ -474,6 +507,24 @@ export function registerBuiltins(): void {
     },
   })
 
+  // --- Player seat management (BOO-157) -------------------------------------
+
+  definePrimitive({
+    name: 'eliminate',
+    params: {
+      player: { type: { kind: 'string' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const playerId = asString(args['player'])
+      const player = ctx.state.players.find((p) => p.id === playerId)
+      if (!player) throw new Error(`Unknown player "${playerId}"`)
+      if (player.status !== 'eliminated') {
+        ctx.emit({ type: 'player_eliminated', payload: { player: playerId } })
+      }
+    },
+  })
+
   // --- Board / graph primitives (BOO-154) ------------------------------------
 
   definePrimitive({
@@ -570,6 +621,66 @@ export function registerBuiltins(): void {
       const out: Record<string, string[]> = {}
       for (const [node, neighbors] of adj) out[node] = neighbors
       return out
+    },
+  })
+
+  // --- End-condition primitive (BOO-152) ------------------------------------
+
+  definePrimitive({
+    name: 'check_end',
+    params: {},
+    returns: { kind: 'boolean' },
+    run(ctx) {
+      if (ctx.state.ended) return false
+      const cond = ctx.definition.endCondition
+      if (cond.kind === 'literal' && !cond.value) return false
+
+      let ended: unknown
+      try {
+        ended = ctx.eval(cond)
+      } catch {
+        return false
+      }
+      if (!isTruthy(ended)) return false
+
+      let winnerRaw: unknown = null
+      try {
+        winnerRaw = ctx.eval(ctx.definition.winner)
+      } catch {
+        winnerRaw = null
+      }
+      ctx.emit({ type: 'game_ended', payload: { winner: normalizeWinner(winnerRaw) } })
+      return true
+    },
+  })
+
+  // --- Effect apply (BOO-164) ------------------------------------------------
+
+  definePrimitive({
+    name: 'apply',
+    params: {
+      ref: { type: { kind: 'string' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const ref = asString(args['ref'])
+      // Support "entityId.bad_stuff" or "entityId.on_play" dot notation.
+      const dotIdx = ref.lastIndexOf('.')
+      const entityId = dotIdx >= 0 ? ref.slice(0, dotIdx) : ref
+      const field = dotIdx >= 0 ? ref.slice(dotIdx + 1) : 'effect'
+
+      const compiledKey =
+        field === 'bad_stuff' ? '_compiled_bad_stuff'
+        : field === 'on_play' ? '_compiled_on_play'
+        : '_compiled_effect'
+
+      const template = ctx.definition.entityTemplates.find((t) => t.id === entityId)
+      if (!template) return undefined
+
+      const effect = template.props[compiledKey]
+      if (effect === null || effect === undefined) return undefined
+
+      return ctx.eval(effect as EffectNode)
     },
   })
 }
@@ -706,3 +817,5 @@ function parseDice(spec: string): { count: number; sides: number } {
 }
 
 registerBuiltins()
+registerCostPrimitives()
+registerDealPrimitives()

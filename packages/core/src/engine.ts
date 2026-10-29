@@ -6,8 +6,8 @@
  * snapshot and re-run the AST, feeding recorded answers (DECISIONS.md D7).
  */
 
-import type { Effect, Entity } from './types/concepts.js'
-import type { GameDefinition, GameState, PlayerView, SpaceView } from './types/state.js'
+import type { Effect, Entity, Trigger } from './types/concepts.js'
+import type { GameDefinition, GameState, PlayerView } from './types/state.js'
 import type { DecisionAnswer, DecisionRequest } from './types/decisions.js'
 import type { GameEvent } from './types/events.js'
 import type { Winner } from './types/winner.js'
@@ -20,6 +20,9 @@ import { FizzleSignal, PauseError } from './interpreter/signals.js'
 import { SeededRng } from './rng.js'
 import { cloneState } from './state/clone.js'
 import { computeStat } from './stats.js'
+import { evaluateEndCondition } from './end-condition/evaluate.js'
+import { buildPlayerView } from './play/view.js'
+import { TriggerRegistry, isDiscardSpace } from './triggers/registry.js'
 import './primitives/builtins.js'
 
 export interface Engine {
@@ -27,6 +30,7 @@ export interface Engine {
   submitAnswer(answer: DecisionAnswer): EngineResult
   getState(): GameState
   getView(playerId: string): PlayerView
+  getPlayerView(playerId: string): PlayerView
 
   /** Run (or re-run) an effect until the next pause or completion. */
   runEffect(effect: string | Effect, actor: string): EngineResult
@@ -34,6 +38,11 @@ export interface Engine {
   setBinding(name: string, value: unknown): void
   getStat(targetId: string, statId: string): number
   emitCustom(name: string, payload?: Record<string, unknown>): EngineResult
+
+  /** Signal that the next runEffect call is for an undoable action. Saves a checkpoint. */
+  markNextEffectUndoable(): void
+  /** Restore state to before the last undoable action. Throws if no checkpoint exists. */
+  undoLastAction(): EngineResult
 }
 
 export interface EngineResult {
@@ -88,17 +97,23 @@ class EngineImpl implements Engine {
   private snapshot: EffectSnapshot | null = null
   private recorded: unknown[] = []
   private started = false
+  private _undoPending = false
+  private _undoCheckpoint: EffectSnapshot | null = null
+  private readonly triggerRegistry = new TriggerRegistry()
+  private readonly firingTriggers = new Set<string>()
 
   constructor(private readonly definition: GameDefinition) {
     this.rng = new SeededRng('0')
     this.state = this.blankState('0')
     this.log = new EventLog(this.state)
+    this.triggerRegistry.addMany(definition.triggers ?? [])
+    this.log.setTriggerDispatch((event, applyFn) => this.dispatchTriggers(event, applyFn))
   }
 
   startGame(players: { id: string; name: string }[], seed = '0'): EngineResult {
     this.rng = new SeededRng(seed)
     this.state = this.blankState(seed)
-    this.state.players = players.map((p) => ({ ...p, kind: 'human' as const }))
+    this.state.players = players.map((p) => ({ ...p, kind: 'human' as const, status: 'active' as const }))
     this.log.rebind(this.state)
     this.started = true
     this.log.emit({
@@ -142,8 +157,34 @@ class EngineImpl implements Engine {
     this.currentEffect = node
     this.currentActor = actor
     this.recorded = []
+    if (this._undoPending) {
+      this._undoCheckpoint = { state: cloneState(this.state), rng: this.rng.getState() }
+      this._undoPending = false
+    } else {
+      this._undoCheckpoint = null
+    }
     this.snapshot = { state: cloneState(this.state), rng: this.rng.getState() }
     return this.continueEffect()
+  }
+
+  markNextEffectUndoable(): void {
+    this._undoPending = true
+  }
+
+  undoLastAction(): EngineResult {
+    if (!this._undoCheckpoint) {
+      throw new Error('No undoable action to undo')
+    }
+    const { state, rng } = this._undoCheckpoint
+    this.state = cloneState(state)
+    this.rng.setState(rng)
+    this.log.rebind(this.state)
+    this._undoCheckpoint = null
+    this.currentEffect = null
+    this.currentActor = null
+    this.snapshot = null
+    this.recorded = []
+    return this.result()
   }
 
   submitAnswer(answer: DecisionAnswer): EngineResult {
@@ -165,43 +206,11 @@ class EngineImpl implements Engine {
   }
 
   getView(playerId: string): PlayerView {
-    const spaces: Record<string, SpaceView> = {}
-    for (const [id, space] of this.state.spaces) {
-      const def = this.definition.spaceDefinitions.find((s) => s.id === id)
-      const visibility = def?.visibility ?? 'public'
-      const hidden = visibility === 'hidden' || (visibility === 'owner' && def?.owner !== playerId)
-      spaces[id] = {
-        id,
-        count: space.entities.length,
-        entities: space.entities.map((eid) => {
-          const entity = this.state.entities.get(eid)
-          if (!entity) {
-            return { id: eid, revealed: false, props: {}, type: 'unknown' }
-          }
-          return {
-            id: eid,
-            revealed: !hidden,
-            props: hidden ? {} : { ...entity.props },
-            type: entity.type,
-          }
-        }),
-      }
-    }
-    return {
-      forPlayer: playerId,
-      players: this.state.players.map((p) => ({
-        id: p.id,
-        name: p.name,
-        stats: {},
-      })),
-      spaces,
-      openWindows: this.state.openWindows.map((w) => w.windowId),
-      pendingDecision:
-        this.state.pendingDecision?.player === playerId ? this.state.pendingDecision : null,
-      flowState: this.state.flowState,
-      ended: this.state.ended,
-      winner: this.state.winner,
-    }
+    return buildPlayerView(this.state, this.definition, playerId)
+  }
+
+  getPlayerView(playerId: string): PlayerView {
+    return buildPlayerView(this.state, this.definition, playerId)
   }
 
   private continueEffect(): EngineResult {
@@ -229,6 +238,14 @@ class EngineImpl implements Engine {
         askIndex: { n: 0 },
       })
       this.commitDecisions()
+      evaluateEndCondition({
+        state: this.state,
+        definition: this.definition,
+        actor,
+        bindings: this.bindings,
+        log: this.log,
+        rng: this.rng,
+      })
       this.currentEffect = null
       this.currentActor = null
       this.snapshot = null
@@ -291,6 +308,97 @@ class EngineImpl implements Engine {
 
   private ensureStarted(): void {
     if (!this.started) throw new Error('Game has not started. Call startGame() first.')
+  }
+
+  private dispatchTriggers(event: GameEvent, applyFn: () => void): void {
+    const insteadTriggers = this.getMatchingTriggers(event, 'instead')
+      .filter((t) => !this.firingTriggers.has(t.id) && this.evalTriggerCondition(t, event))
+
+    if (insteadTriggers.length > 0) {
+      for (const trigger of insteadTriggers) {
+        this.firingTriggers.add(trigger.id)
+        try {
+          this.runTriggerEffect(trigger, event)
+        } finally {
+          this.firingTriggers.delete(trigger.id)
+        }
+      }
+      return
+    }
+
+    applyFn()
+
+    const afterTriggers = this.getMatchingTriggers(event, 'after')
+      .filter((t) => !this.firingTriggers.has(t.id) && this.evalTriggerCondition(t, event))
+
+    for (const trigger of afterTriggers) {
+      this.firingTriggers.add(trigger.id)
+      try {
+        this.runTriggerEffect(trigger, event)
+      } finally {
+        this.firingTriggers.delete(trigger.id)
+      }
+    }
+  }
+
+  private getMatchingTriggers(event: GameEvent, mode: 'instead' | 'after'): Trigger[] {
+    const results: Trigger[] = []
+
+    for (const t of this.triggerRegistry.all()) {
+      if (t.mode !== mode || t.on !== event.type) continue
+      const entity = this.state.entities.get(t.source)
+      if (entity && isDiscardSpace(entity.space)) continue
+      results.push(t)
+    }
+
+    for (const entity of this.state.entities.values()) {
+      if (isDiscardSpace(entity.space)) continue
+      const typeDef = this.definition.entityTypes[entity.type]
+      if (!typeDef) continue
+      for (const tTemplate of typeDef.triggers) {
+        if (tTemplate.mode !== mode || tTemplate.on !== event.type) continue
+        results.push({ ...tTemplate, id: `${entity.id}:${tTemplate.id}`, source: entity.id })
+      }
+    }
+
+    return results
+  }
+
+  private evalTriggerCondition(trigger: Trigger, event: GameEvent): boolean {
+    if (!trigger.when) return true
+    try {
+      const result = evalEffect(trigger.when, {
+        state: this.state,
+        definition: this.definition,
+        actor: trigger.source,
+        bindings: { ...this.bindings, triggeredBy: event },
+        log: this.log,
+        rng: this.rng,
+        recorded: [],
+        askIndex: { n: 0 },
+      })
+      return Boolean(result)
+    } catch {
+      return false
+    }
+  }
+
+  private runTriggerEffect(trigger: Trigger, event: GameEvent): void {
+    try {
+      evalEffect(trigger.effect, {
+        state: this.state,
+        definition: this.definition,
+        actor: trigger.source,
+        bindings: { ...this.bindings, triggeredBy: event },
+        log: this.log,
+        rng: this.rng,
+        recorded: [],
+        askIndex: { n: 0 },
+      })
+    } catch (err) {
+      if (err instanceof FizzleSignal) return
+      throw err
+    }
   }
 
   private blankState(seed: string): GameState {
