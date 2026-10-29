@@ -132,6 +132,7 @@ export class FlowGame implements Playable<PlayerView> {
     this.note(`${this.activePlayerName()} chooses ${actionId}`)
     if (action?.effect) {
       this.activeStep = step
+      if (action.undoable) this.engine.markNextEffectUndoable()
       const run = this.runEffect(action.effect)
       if (run.pendingDecision) {
         this.pending = { kind: 'engine' }

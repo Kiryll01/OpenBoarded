@@ -131,6 +131,8 @@ export type {
   Playable,
 } from './play/session.js'
 
+export { undoLastAction, isUndoable } from './play/undo.js'
+
 export {
   GeneratorGame,
   matchOption,

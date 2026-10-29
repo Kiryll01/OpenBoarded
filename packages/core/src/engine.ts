@@ -35,6 +35,11 @@ export interface Engine {
   setBinding(name: string, value: unknown): void
   getStat(targetId: string, statId: string): number
   emitCustom(name: string, payload?: Record<string, unknown>): EngineResult
+
+  /** Signal that the next runEffect call is for an undoable action. Saves a checkpoint. */
+  markNextEffectUndoable(): void
+  /** Restore state to before the last undoable action. Throws if no checkpoint exists. */
+  undoLastAction(): EngineResult
 }
 
 export interface EngineResult {
@@ -89,6 +94,8 @@ class EngineImpl implements Engine {
   private snapshot: EffectSnapshot | null = null
   private recorded: unknown[] = []
   private started = false
+  private _undoPending = false
+  private _undoCheckpoint: EffectSnapshot | null = null
 
   constructor(private readonly definition: GameDefinition) {
     this.rng = new SeededRng('0')
@@ -143,8 +150,34 @@ class EngineImpl implements Engine {
     this.currentEffect = node
     this.currentActor = actor
     this.recorded = []
+    if (this._undoPending) {
+      this._undoCheckpoint = { state: cloneState(this.state), rng: this.rng.getState() }
+      this._undoPending = false
+    } else {
+      this._undoCheckpoint = null
+    }
     this.snapshot = { state: cloneState(this.state), rng: this.rng.getState() }
     return this.continueEffect()
+  }
+
+  markNextEffectUndoable(): void {
+    this._undoPending = true
+  }
+
+  undoLastAction(): EngineResult {
+    if (!this._undoCheckpoint) {
+      throw new Error('No undoable action to undo')
+    }
+    const { state, rng } = this._undoCheckpoint
+    this.state = cloneState(state)
+    this.rng.setState(rng)
+    this.log.rebind(this.state)
+    this._undoCheckpoint = null
+    this.currentEffect = null
+    this.currentActor = null
+    this.snapshot = null
+    this.recorded = []
+    return this.result()
   }
 
   submitAnswer(answer: DecisionAnswer): EngineResult {
