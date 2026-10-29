@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsx --test src/parser/expression.test.ts src/checker/check.test.ts src/events/events.test.ts src/engine.test.ts src/query.test.ts src/primitives/deck.test.ts src/pack/pack.test.ts src/play/session.test.ts src/play/generator.test.ts src/board/board.test.ts src/board/board-primitives.test.ts src/table/table.test.ts src/flow/flow.test.ts src/types/winner.test.ts src/end-condition/end.test.ts",
+    "test": "tsx --test src/parser/expression.test.ts src/checker/check.test.ts src/events/events.test.ts src/engine.test.ts src/query.test.ts src/primitives/deck.test.ts src/primitives/cost.test.ts src/pack/pack.test.ts src/play/session.test.ts src/play/generator.test.ts src/play/undo.test.ts src/board/board.test.ts src/board/board-primitives.test.ts src/table/table.test.ts src/flow/flow.test.ts src/types/winner.test.ts src/end-condition/end.test.ts src/layered-stats.test.ts src/sandbox/sandbox.test.ts src/windows/window.test.ts src/constraints/constraint.test.ts src/triggers/trigger.test.ts src/deals/deal.test.ts src/effects/compile.test.ts src/play/seating.test.ts src/play/view.test.ts src/play/turn-order.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
