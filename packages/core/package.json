@@ -14,11 +14,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "boardsmith": "file:../..",
     "yaml": "^2.6.0"
   },
   "devDependencies": {
-    "typescript": "*",
     "@types/node": "*",
-    "tsx": "*"
+    "tsx": "*",
+    "typescript": "*"
   }
 }

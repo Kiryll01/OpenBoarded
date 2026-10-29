@@ -623,6 +623,36 @@ export function registerBuiltins(): void {
       return true
     },
   })
+
+  // --- Effect apply (BOO-164) ------------------------------------------------
+
+  definePrimitive({
+    name: 'apply',
+    params: {
+      ref: { type: { kind: 'string' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const ref = asString(args['ref'])
+      // Support "entityId.bad_stuff" or "entityId.on_play" dot notation.
+      const dotIdx = ref.lastIndexOf('.')
+      const entityId = dotIdx >= 0 ? ref.slice(0, dotIdx) : ref
+      const field = dotIdx >= 0 ? ref.slice(dotIdx + 1) : 'effect'
+
+      const compiledKey =
+        field === 'bad_stuff' ? '_compiled_bad_stuff'
+        : field === 'on_play' ? '_compiled_on_play'
+        : '_compiled_effect'
+
+      const template = ctx.definition.entityTemplates.find((t) => t.id === entityId)
+      if (!template) return undefined
+
+      const effect = template.props[compiledKey]
+      if (effect === null || effect === undefined) return undefined
+
+      return ctx.eval(effect as EffectNode)
+    },
+  })
 }
 
 /** Normalize YAML / binding edge shapes into `{ a, b }` undirected edges. */
