@@ -153,6 +153,8 @@ export interface Player {
   name: string
   // human | bot | storyteller (DECISIONS.md D20, D23)
   kind: 'human' | 'bot' | 'storyteller'
+  // Seat lifecycle: active in turn order, eliminated but still in game, or out of round
+  status: 'active' | 'eliminated' | 'out_of_round'
 }
 
 export interface SpaceState {

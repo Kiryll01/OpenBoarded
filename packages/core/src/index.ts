@@ -155,3 +155,5 @@ export type { UndirectedEdge } from './board/graph.js'
 
 export { evaluateEndCondition, normalizeWinner } from './end-condition/evaluate.js'
 export type { EndConditionCtx } from './end-condition/evaluate.js'
+
+export { lastAlive } from './play/seating.js'

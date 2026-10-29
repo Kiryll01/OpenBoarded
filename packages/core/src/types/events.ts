@@ -47,6 +47,8 @@ export type EventType =
   | 'subflow_ended'
   | 'window_opened'
   | 'window_closed'
+  // Player seat lifecycle
+  | 'player_eliminated'
   // Game lifecycle
   | 'game_started'
   | 'game_ended'

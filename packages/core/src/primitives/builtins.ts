@@ -477,6 +477,24 @@ export function registerBuiltins(): void {
     },
   })
 
+  // --- Player seat management (BOO-157) -------------------------------------
+
+  definePrimitive({
+    name: 'eliminate',
+    params: {
+      player: { type: { kind: 'string' } },
+    },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const playerId = asString(args['player'])
+      const player = ctx.state.players.find((p) => p.id === playerId)
+      if (!player) throw new Error(`Unknown player "${playerId}"`)
+      if (player.status !== 'eliminated') {
+        ctx.emit({ type: 'player_eliminated', payload: { player: playerId } })
+      }
+    },
+  })
+
   // --- Board / graph primitives (BOO-154) ------------------------------------
 
   definePrimitive({
