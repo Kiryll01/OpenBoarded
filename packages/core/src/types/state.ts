@@ -50,6 +50,8 @@ export interface GameDefinition {
   windowDefinitions: Window[]
   // Named deal templates
   dealDefinitions: Deal[]
+  // Game-level triggers active for the entire game
+  triggers: Trigger[]
   // Optional spatial topology. Absent for non-board games (DECISIONS.md D22).
   board?: Board
   // Optional storyteller / npc actor (DECISIONS.md D23).
