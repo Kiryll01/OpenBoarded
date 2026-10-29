@@ -15,6 +15,12 @@ import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { checkEffect } from './checker/index.js'
 import { emptyDefinition } from './definition.js'
+import {
+  compileCardEffect,
+  COMPILED_EFFECT_KEY,
+  COMPILED_BAD_STUFF_KEY,
+  COMPILED_ON_PLAY_KEY,
+} from './effects/compile.js'
 import { parseFlowSection, parseSubflowsSection } from './flow/parse.js'
 import { ParseError } from './parser/error.js'
 import { parseEffect, parseExpression, yamlToEffect } from './parser/index.js'
@@ -544,7 +550,7 @@ function loadEntityTables(
           continue
         }
         seen.add(row.id)
-        templates.push(row)
+        templates.push(compileTemplateEffects(row))
       }
     } catch (err) {
       if (err instanceof TableLoadError) {
@@ -555,6 +561,35 @@ function loadEntityTables(
     }
   }
   return templates
+}
+
+/** Compile effect/bad_stuff/on_play YAML fields to primitive ASTs in-place. */
+function compileTemplateEffects(template: EntityTemplate): EntityTemplate {
+  const raw = template.props
+  if (
+    raw[COMPILED_EFFECT_KEY] !== undefined ||
+    raw[COMPILED_BAD_STUFF_KEY] !== undefined ||
+    raw[COMPILED_ON_PLAY_KEY] !== undefined
+  ) {
+    return template
+  }
+  const props = { ...raw }
+  const fields: Array<[string, string]> = [
+    ['effect', COMPILED_EFFECT_KEY],
+    ['bad_stuff', COMPILED_BAD_STUFF_KEY],
+    ['on_play', COMPILED_ON_PLAY_KEY],
+  ]
+  for (const [srcKey, destKey] of fields) {
+    const value = props[srcKey]
+    if (value !== undefined && value !== null) {
+      try {
+        props[destKey] = compileCardEffect(value)
+      } catch {
+        // leave uncompiled if the effect fails to parse
+      }
+    }
+  }
+  return { ...template, props }
 }
 
 // ---------------------------------------------------------------------------
