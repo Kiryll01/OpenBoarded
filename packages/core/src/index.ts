@@ -145,6 +145,8 @@ export type {
 export { FlowGame, createFlowGame, parseFlowSection, parseSubflowsSection, loadFlowGameYamlText, attachFlow } from './flow/index.js'
 export type { FlowGameOptions } from './flow/index.js'
 
+export { buildPlayerView } from './play/view.js'
+
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
 export { adjacency, connected, longestPath } from './board/graph.js'
 export type { UndirectedEdge } from './board/graph.js'
