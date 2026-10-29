@@ -327,54 +327,23 @@ flow:
     do:
       - shuffle(door_deck)
       - shuffle(treasure_deck)
-      - "deal(4, door_deck, to: each.hand)"
-      - "deal(4, treasure_deck, to: each.hand)"
+      - dungeon_deal_each(door_deck, 4)
+      - dungeon_deal_each(treasure_deck, 4)
 
   - phase: main
     order: clockwise
     turn:
       - step: prep
-        open_window: prep
+        do: dungeon_prep()
 
       - step: kick_door
-        do:
-          - bind: card
-            from: "reveal(top(door_deck))"
-          - if:
-              condition: "card is monster"
-              then: "start(subflow, combat, monster: card, initiator: current_player)"
-          - if:
-              condition: "card is curse"
-              then:
-                - "apply(card.effect, to: current_player)"
-                - discard(card)
-          - else:
-              do: "move(card, hand.current_player)"
+        do: dungeon_kick_door()
 
       - step: after_door
-        when: "not this_turn.fought"
-        options:
-          - look_for_trouble:
-              do: "start(subflow, combat, monster: choose(monsters in hand), initiator: current_player)"
-          - loot_the_room:
-              do: "draw(1, door_deck, to: hand.current_player, face_down: true)"
-          - pass: {}
+        do: dungeon_after_door()
 
-      # Charity: only when over the (possibly overridden) hand limit.
-      # Strictly-lowest player discards excess; otherwise give to a chosen
-      # lowest-level opponent (ties → choose among tied opponents).
       - step: charity
-        when: "hand.current_player.size > rules.hand_limit"
-        do:
-          - bind: excess
-            from: "hand.current_player.size - rules.hand_limit"
-          - if:
-              condition: "is_strictly_lowest(current_player)"
-              then: "discard(choose(excess, from: hand.current_player))"
-              else:
-                - bind: receiver
-                  from: "choose(lowest_level_opponents(current_player))"
-                - "give(choose(excess, from: hand.current_player), to: receiver)"
+        do: dungeon_charity()
 
 # ── End condition ─────────────────────────────────────────────────────────
 end:
