@@ -1,42 +1,28 @@
-# Hue Clash — Uno-like matching. Invented names. No Uno trademarks.
-# STATUS: Playable via scripts/ until the engine interprets this file.
+# Hue Clash — driven by the FlowGame interpreter.
+# Deck, hand, and card-matching logic live in scripts/flow.ts (hue_* primitives).
 
 game: Hue Clash
 players: { min: 2, max: 4 }
 
-rules:
-  hand_start: 5
-  match: color or rank
-  empty_hand_wins: true
-
-spaces:
-  deck: { type: deck, visibility: hidden, refill_from: discard }
-  discard: { type: pile, visibility: public }
-  hand: { per: player, visibility: owner }
-
-entities:
-  - type: card
-    props: { color: [red, yellow, green, blue, wild], rank: [0-5, skip, reverse, plus2, wild] }
-
-stats:
-  hand_size: { base: count(hand.self) }
-
 flow:
   - phase: setup
-    do:
-      - shuffle(deck)
-      - deal(rules.hand_start, to: each.hand)
-      - move(top(deck), discard)
+    do: "hue_setup()"
+
   - phase: main
-    order: clockwise   # reverse card flips this
+    order: clockwise
     turn:
-      - step: play_or_draw
+      - step: plays_or_draws
         options:
-          - play: { when: card.matches(top(discard)), do: move(card, discard) then apply(card.effect) }
-          - draw: { do: draw(1, deck, to: hand) then may play if matches }
+          plays:
+            when: "hue_can_play()"
+            do:
+              bind: card
+              from: "choose(hue_legal_plays())"
+              then: "hue_play(card)"
+          draws:
+            do: "hue_draw_turn()"
 
-windows: {}
-
-end:
-  when: any(players, p => p.hand.size == 0)
-  winner: first(players where hand.size == 0)
+      - step: check_win
+        do:
+          condition: "hue_hand_empty()"
+          then: "end_game(current_player)"
