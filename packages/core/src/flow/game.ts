@@ -18,6 +18,7 @@ import type { GameDefinition, PlayerView } from '../types/state.js'
 import { evalEffect } from '../interpreter/eval.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
+import { parseExpression } from '../parser/index.js'
 
 export interface FlowGameOptions {
   definition: GameDefinition
@@ -364,7 +365,7 @@ export class FlowGame implements Playable<PlayerView> {
     if (fs.remainingTurns !== undefined) {
       if (fs.remainingTurns <= 0) {
         this.note('Last-round countdown finished')
-        this.runEffect('end_game(null)')
+        this.runEffect(parseExpression('end_game(null)'))
         return
       }
       fs.remainingTurns -= 1

@@ -145,7 +145,7 @@ export function evaluateCandidateActions(
   actions: Action[],
   ctx: ConstraintEvalCtx,
 ): CandidateActionResult[] {
-  const results: CandidateActionResult[] = actions.map((action) => {
+  const results: CandidateActionResult[] = actions.map((action): CandidateActionResult => {
     if (action.when && !isTruthy(ctx.evalExpr(action.when))) {
       return {
         action,
@@ -165,7 +165,7 @@ export function evaluateCandidateActions(
         reason = verdict.reason
       }
     }
-    return { action, disabled, reason }
+    return reason !== undefined ? { action, disabled, reason } : { action, disabled }
   })
 
   for (const action of actions) {
