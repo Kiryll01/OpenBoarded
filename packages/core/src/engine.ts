@@ -6,7 +6,7 @@
  * snapshot and re-run the AST, feeding recorded answers (DECISIONS.md D7).
  */
 
-import type { Effect, Entity } from './types/concepts.js'
+import type { Effect, Entity, Trigger } from './types/concepts.js'
 import type { GameDefinition, GameState, PlayerView, SpaceView } from './types/state.js'
 import type { DecisionAnswer, DecisionRequest } from './types/decisions.js'
 import type { GameEvent } from './types/events.js'
@@ -20,6 +20,7 @@ import { FizzleSignal, PauseError } from './interpreter/signals.js'
 import { SeededRng } from './rng.js'
 import { cloneState } from './state/clone.js'
 import { computeStat } from './stats.js'
+import { TriggerRegistry, isDiscardSpace } from './triggers/registry.js'
 import './primitives/builtins.js'
 
 export interface Engine {
@@ -88,11 +89,16 @@ class EngineImpl implements Engine {
   private snapshot: EffectSnapshot | null = null
   private recorded: unknown[] = []
   private started = false
+  private readonly triggerRegistry = new TriggerRegistry()
+  // Tracks which trigger ids are currently executing to prevent re-entrancy.
+  private readonly firingTriggers = new Set<string>()
 
   constructor(private readonly definition: GameDefinition) {
     this.rng = new SeededRng('0')
     this.state = this.blankState('0')
     this.log = new EventLog(this.state)
+    this.triggerRegistry.addMany(definition.triggers ?? [])
+    this.log.setTriggerDispatch((event, applyFn) => this.dispatchTriggers(event, applyFn))
   }
 
   startGame(players: { id: string; name: string }[], seed = '0'): EngineResult {
@@ -291,6 +297,97 @@ class EngineImpl implements Engine {
 
   private ensureStarted(): void {
     if (!this.started) throw new Error('Game has not started. Call startGame() first.')
+  }
+
+  private dispatchTriggers(event: GameEvent, applyFn: () => void): void {
+    const insteadTriggers = this.getMatchingTriggers(event, 'instead')
+      .filter((t) => !this.firingTriggers.has(t.id) && this.evalTriggerCondition(t, event))
+
+    if (insteadTriggers.length > 0) {
+      for (const trigger of insteadTriggers) {
+        this.firingTriggers.add(trigger.id)
+        try {
+          this.runTriggerEffect(trigger, event)
+        } finally {
+          this.firingTriggers.delete(trigger.id)
+        }
+      }
+      return
+    }
+
+    applyFn()
+
+    const afterTriggers = this.getMatchingTriggers(event, 'after')
+      .filter((t) => !this.firingTriggers.has(t.id) && this.evalTriggerCondition(t, event))
+
+    for (const trigger of afterTriggers) {
+      this.firingTriggers.add(trigger.id)
+      try {
+        this.runTriggerEffect(trigger, event)
+      } finally {
+        this.firingTriggers.delete(trigger.id)
+      }
+    }
+  }
+
+  private getMatchingTriggers(event: GameEvent, mode: 'instead' | 'after'): Trigger[] {
+    const results: Trigger[] = []
+
+    for (const t of this.triggerRegistry.all()) {
+      if (t.mode !== mode || t.on !== event.type) continue
+      const entity = this.state.entities.get(t.source)
+      if (entity && isDiscardSpace(entity.space)) continue
+      results.push(t)
+    }
+
+    for (const entity of this.state.entities.values()) {
+      if (isDiscardSpace(entity.space)) continue
+      const typeDef = this.definition.entityTypes[entity.type]
+      if (!typeDef) continue
+      for (const tTemplate of typeDef.triggers) {
+        if (tTemplate.mode !== mode || tTemplate.on !== event.type) continue
+        results.push({ ...tTemplate, id: `${entity.id}:${tTemplate.id}`, source: entity.id })
+      }
+    }
+
+    return results
+  }
+
+  private evalTriggerCondition(trigger: Trigger, event: GameEvent): boolean {
+    if (!trigger.when) return true
+    try {
+      const result = evalEffect(trigger.when, {
+        state: this.state,
+        definition: this.definition,
+        actor: trigger.source,
+        bindings: { ...this.bindings, triggeredBy: event },
+        log: this.log,
+        rng: this.rng,
+        recorded: [],
+        askIndex: { n: 0 },
+      })
+      return Boolean(result)
+    } catch {
+      return false
+    }
+  }
+
+  private runTriggerEffect(trigger: Trigger, event: GameEvent): void {
+    try {
+      evalEffect(trigger.effect, {
+        state: this.state,
+        definition: this.definition,
+        actor: trigger.source,
+        bindings: { ...this.bindings, triggeredBy: event },
+        log: this.log,
+        rng: this.rng,
+        recorded: [],
+        askIndex: { n: 0 },
+      })
+    } catch (err) {
+      if (err instanceof FizzleSignal) return
+      throw err
+    }
   }
 
   private blankState(seed: string): GameState {
