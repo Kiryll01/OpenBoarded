@@ -66,7 +66,6 @@ export function registerBuiltins(): void {
       const resultLevel = current + amount
 
       // Evaluate game-level deny constraints after gain candidate (BOO-159).
-      const { evaluateAfterGain } = requireAfterGain()
       const gainCheck = evaluateAfterGain(ctx.definition.constraints ?? [], {
         targets: ['gain', 'gain_level', stat],
         bindings: {
