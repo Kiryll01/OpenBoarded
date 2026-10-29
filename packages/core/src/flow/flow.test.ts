@@ -182,7 +182,7 @@ test('flow.turn.steps + choose plays grid marks to a winner', () => {
   })
 
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'alice')
+  assert.deepEqual(result.winner, { kind: 'player', ids: ['alice'] })
   assert.match(result.log.join('\n'), /Alice wins\./)
   assert.equal(game.flowState.direction, 1)
   assert.equal(game.flowState.skips, 0)
@@ -217,7 +217,7 @@ test('flow step options: choose among legal actions', () => {
   })
 
   assert.equal(result.ended, true)
-  assert.equal(result.winner, 'alice')
+  assert.deepEqual(result.winner, { kind: 'player', ids: ['alice'] })
 })
 
 test('flow state stores direction and skips', () => {
