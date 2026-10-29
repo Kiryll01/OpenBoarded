@@ -27,6 +27,82 @@ export function computeStat(state: GameState, targetId: string, statId: string):
   return value
 }
 
+/**
+ * Layered stat computation (DECISIONS.md D24). Within each layer, permanent
+ * modifiers apply before scoped ones. Entity identity modifiers appear here
+ * after applyEntityModifiers pushed them into state.modifiers when the entity
+ * entered an equipped or in_play space.
+ */
+export function getStat(state: GameState, targetId: string, statId: string): number {
+  const entity = state.entities.get(targetId)
+  const raw = entity?.props[statId]
+  const base = typeof raw === 'number' ? raw : 0
+
+  const mods = state.modifiers.filter((m) => m.target === targetId && m.statId === statId)
+
+  // Permanent modifiers apply before scoped within each layer.
+  const ordered = [
+    ...mods.filter((m) => m.scope.type === 'permanent'),
+    ...mods.filter((m) => m.scope.type !== 'permanent'),
+  ]
+
+  let value = base
+  for (const m of ordered.filter((x) => x.layer === 'set')) value = modifierNumber(m)
+  for (const m of ordered.filter((x) => x.layer === 'add')) value += modifierNumber(m)
+  for (const m of ordered.filter((x) => x.layer === 'multiply')) value *= modifierNumber(m)
+  for (const m of ordered.filter((x) => x.layer === 'clamp')) {
+    const cap = modifierNumber(m)
+    if (value > cap) value = cap
+  }
+
+  return value
+}
+
+/**
+ * Reads modifier definitions from entity.props['modifiers'] and pushes them
+ * into state.modifiers with source=entityId. Call when an entity enters an
+ * equipped or in_play space so getStat picks them up automatically.
+ */
+export function applyEntityModifiers(state: GameState, entityId: string): void {
+  const entity = state.entities.get(entityId)
+  if (!entity) return
+
+  const rawModifiers = entity.props['modifiers']
+  if (!Array.isArray(rawModifiers)) return
+
+  for (const raw of rawModifiers) {
+    if (typeof raw !== 'object' || raw === null) continue
+    const m = raw as Record<string, unknown>
+    const id = String(m['id'] ?? '')
+    if (!id || !m['statId'] || !m['target'] || !m['layer']) continue
+
+    // Skip if already applied from this source.
+    if (state.modifiers.some((x) => x.id === id && x.source === entityId)) continue
+
+    state.modifiers.push({
+      id,
+      statId: String(m['statId']),
+      target: String(m['target']),
+      layer: m['layer'] as Modifier['layer'],
+      value: typeof m['value'] === 'number' ? m['value'] : 0,
+      source: entityId,
+      scope: (m['scope'] as Modifier['scope']) ?? { type: 'permanent' },
+      persistIfSourceDestroyed: m['persistIfSourceDestroyed'] === true,
+      persistOnZoneChange: m['persistOnZoneChange'] === true,
+    })
+  }
+}
+
+/**
+ * Removes modifiers sourced from entityId unless persistIfSourceDestroyed is
+ * true. Call when an entity leaves play.
+ */
+export function removeEntityModifiers(state: GameState, entityId: string): void {
+  state.modifiers = state.modifiers.filter(
+    (m) => m.source !== entityId || m.persistIfSourceDestroyed === true,
+  )
+}
+
 function modifierNumber(m: Modifier): number {
   if (typeof m.value === 'number') return m.value
   throw new Error(`Modifier ${m.id} has an unevaluated expression value`)
