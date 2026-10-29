@@ -53,10 +53,8 @@ function parseLoose(
     return yamlToEffect(raw)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    diagnostics.push({ severity: 'error', file: at, message })
-    if (err instanceof ParseError) {
-      // already recorded
-    }
+    diagnostics.push({ severity: 'warning', file: at, message: `${at}: keeping unparsed expression as literal (${message})` })
+    if (typeof raw === 'string') return { kind: 'literal', value: raw }
     return { kind: 'literal', value: false }
   }
 }

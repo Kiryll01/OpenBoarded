@@ -11,7 +11,6 @@ import { definePrimitive, getPrimitive } from '../primitives/registry.js'
 import { asNumber } from '../primitives/values.js'
 import { playerWinner } from '../types/winner.js'
 import { FlowGame } from './game.js'
-import { playerWinner } from '../types/winner.js'
 
 const LINES = winningLines(3, 3, 3)
 
