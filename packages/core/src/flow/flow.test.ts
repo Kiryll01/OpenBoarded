@@ -9,6 +9,7 @@ import { loadGameYamlText } from './load.js'
 import { driveSync, legalActionBot } from '../play/session.js'
 import { definePrimitive, getPrimitive } from '../primitives/registry.js'
 import { asNumber } from '../primitives/values.js'
+import { playerWinner } from '../types/winner.js'
 import { FlowGame } from './game.js'
 import { playerWinner } from '../types/winner.js'
 
@@ -183,11 +184,7 @@ test('flow.turn.steps + choose plays grid marks to a winner', () => {
   })
 
   assert.equal(result.ended, true)
-<<<<<<< HEAD
   assert.deepEqual(result.winner, playerWinner('alice'))
-=======
-  assert.deepEqual(result.winner, { kind: 'player', ids: ['alice'] })
->>>>>>> hamilka540/boo-157-player-seating-elimination-without-leaving-the-game
   assert.match(result.log.join('\n'), /Alice wins\./)
   assert.equal(game.flowState.direction, 1)
   assert.equal(game.flowState.skips, 0)
@@ -222,11 +219,7 @@ test('flow step options: choose among legal actions', () => {
   })
 
   assert.equal(result.ended, true)
-<<<<<<< HEAD
   assert.deepEqual(result.winner, playerWinner('alice'))
-=======
-  assert.deepEqual(result.winner, { kind: 'player', ids: ['alice'] })
->>>>>>> hamilka540/boo-157-player-seating-elimination-without-leaving-the-game
 })
 
 test('flow state stores direction and skips', () => {
