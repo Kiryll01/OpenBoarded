@@ -42,6 +42,8 @@ export interface GameDefinition {
   statDefinitions: StatDefinition[]
   // All named rules with defaults
   ruleDefinitions: Rule[]
+  // Free-form `constants:` section: rule numbers, label tables, thresholds
+  constants?: Record<string, unknown>
   // The top-level flow
   flow: import('./concepts.js').Flow
   // Named subflows started via `start(subflow, name, …)`

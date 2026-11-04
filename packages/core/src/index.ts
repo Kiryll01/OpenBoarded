@@ -124,6 +124,7 @@ export {
 } from './effects/compile.js'
 export { computeStat, getStat, applyEntityModifiers, removeEntityModifiers } from './stats.js'
 export { emptyDefinition } from './definition.js'
+export { constantAt, ConstantError } from './constants.js'
 export { SeededRng } from './rng.js'
 export { ENGINE_VERSION } from './version.js'
 

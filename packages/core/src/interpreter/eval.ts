@@ -160,6 +160,11 @@ function resolveIdent(path: string[], env: EvalEnv): unknown {
   const fromBindings = lookup(env.bindings, path)
   if (fromBindings !== undefined) return fromBindings
 
+  if (path.length > 1 && path[0] === 'constants' && env.definition.constants) {
+    const fromConstants = lookup(env.definition.constants, path.slice(1))
+    if (fromConstants !== undefined) return fromConstants
+  }
+
   if (path.length === 1) {
     const name = path[0]!
     const entity = env.state.entities.get(name)
