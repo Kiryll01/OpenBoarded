@@ -12,6 +12,7 @@ import {
 } from '../loader.js'
 import type { LoadDiagnostic } from '../types/diagnostics.js'
 import { parseFlowSection, parseSubflowsSection } from './parse.js'
+import { parseWindowsSection } from '../windows/parse.js'
 
 export type { LoadGameOptions, LoadResult }
 
@@ -39,6 +40,7 @@ export function attachFlow(result: LoadResult, text: string, file = '<yaml>'): L
   const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
   result.definition.flow = flow
   result.definition.subflows = subflows
+  result.definition.windowDefinitions = parseWindowsSection(doc['windows'], file, diagnostics)
   const warnings = [
     ...result.warnings,
     ...diagnostics.filter((d) => d.severity === 'warning'),

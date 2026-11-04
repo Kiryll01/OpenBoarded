@@ -1,6 +1,7 @@
 import type { Entity, Modifier, ModifierScope } from '../types/concepts.js'
 import type { EventPayload, EventType, GameEvent } from '../types/events.js'
 import type { ActiveDeal, GameState, Winner } from '../types/state.js'
+import { applyWindowActed, applyWindowClosed, applyWindowOpened, applyWindowPassed } from '../windows/events.js'
 
 /**
  * Apply one event to GameState. This is the only place that mutates
@@ -56,8 +57,10 @@ const knownEventStrategies: Record<KnownEventType, EventStrategy> = {
   step_ended: ignoreEvent,
   subflow_started: applySubflowStarted,
   subflow_ended: applySubflowEnded,
-  window_opened: ignoreEvent,
-  window_closed: ignoreEvent,
+  window_opened: applyWindowOpened,
+  window_closed: applyWindowClosed,
+  window_acted: applyWindowActed,
+  window_passed: applyWindowPassed,
 }
 
 for (const [type, strategy] of Object.entries(knownEventStrategies) as [KnownEventType, EventStrategy][]) {

@@ -1,6 +1,6 @@
 /**
  * Parse `flow:` / `subflows:` from game.yaml into typed definitions.
- * Windows and deals are ignored here (later issues).
+ * Windows are parsed in windows/parse.ts; deals are ignored here (later issue).
  */
 
 import { parseActionConstraints } from '../constraints/parse.js'

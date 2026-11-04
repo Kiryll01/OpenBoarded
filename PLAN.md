@@ -1,6 +1,6 @@
 # Project Plan
 
-> Status: Pack-shaped. Core loads `pack.yaml`; packs live in the sibling `../boardsmith-packs/games/` directory **outside this repo** (examples in `../boardsmith-packs/examples/`). The **flow interpreter exists** (`FlowGame`): tic-tac-toe and hue-clash run end-to-end from `game.yaml`, and dungeon's turn steps run on it in tests. Windows/deals are not interpreted yet; dungeon's CLI play path is still Level 3 scripts. No genre packages.
+> Status: Pack-shaped. Core loads `pack.yaml`; packs live in the sibling `../boardsmith-packs/games/` directory **outside this repo** (examples in `../boardsmith-packs/examples/`). The **flow interpreter exists** (`FlowGame`): tic-tac-toe and hue-clash run end-to-end from `game.yaml`, and dungeon's turn steps run on it in tests. Windows (LIFO stack) are interpreted; deals are not yet; dungeon's CLI play path is still Level 3 scripts. No genre packages.
 > Last updated: 2026-11-04
 >
 > Survey: five extra packs (tic-tac-toe, hue-clash, court-whisper, rail-links, containment) were playtested to rank core primitives. See [docs/CROSS_GAME_SURVEY.md](./docs/CROSS_GAME_SURVEY.md).
@@ -16,10 +16,10 @@
 | M0: Rage Potion demo on the interpreter | Done (`npm run demo`) |
 | “No code yet” | Stale. Core + dungeon CLI exist |
 | Dungeon-Crawl-like expressed only in YAML | Card YAML is live; **turn/combat rules are TypeScript** in `games/dungeon-crawl-like/scripts/` |
-| Engine runs any game.yaml | Flow **is** interpreted now (`FlowGame`: phases → turns → steps, options, subflows, turn order). Windows and deals are not interpreted yet |
+| Engine runs any game.yaml | Flow **is** interpreted now (`FlowGame`: phases → turns → steps, options, subflows, turn order). Windows are interpreted (D21 stack); deals are not yet |
 | `packages/` is engine-only | **Done** — only `core` and `cli` |
 
-Next: finish M1 — windows and deals in the interpreter, then migrate dungeon's CLI play path off the TypeScript `DungeonGame` so pack scripts shrink to true leftovers.
+Next: finish M1 — deals in the interpreter, then migrate dungeon's CLI play path off the TypeScript `DungeonGame` so pack scripts shrink to true leftovers.
 
 ---
 
@@ -45,7 +45,7 @@ Interpreter: parse, check, `move` / `gain` / `choose` / `modify` / `roll` / `fiz
 
 #### Engine
 - [ ] Flow state machine (game → round → turn → step + sub-flows)
-- [ ] Window system (MTG-style LIFO; close on all-pass; nested windows)
+- [x] Window system (MTG-style LIFO; close on all-pass; nested windows) — `open_window(name)`, `windows:` section, pass-reset (BOO-161)
 - [ ] Deal system (immediate and conditional settlement)
 - [ ] Trigger system (`on` and `instead`)
 - [ ] Stat computation (layered; per-modifier persistence, D24)

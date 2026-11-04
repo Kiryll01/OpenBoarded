@@ -47,6 +47,8 @@ export type EventType =
   | 'subflow_ended'
   | 'window_opened'
   | 'window_closed'
+  | 'window_acted'          // a seat played an action into the top window frame (resets passes)
+  | 'window_passed'         // a seat passed on the top window frame
   // Player seat lifecycle
   | 'player_eliminated'
   // Game lifecycle

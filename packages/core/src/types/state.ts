@@ -207,6 +207,12 @@ export interface ActiveWindow {
   passedPlayers: string[]
   // Position on the LIFO stack; highest index resolves first (DECISIONS.md D21).
   stackIndex: number
+  // Seats that may act or pass in this frame, in priority order.
+  eligible: string[]
+  // Seat that currently holds priority (must act or pass next).
+  priority: string
+  // Close rule copied from the window definition at open time.
+  closesWhen: import('./concepts.js').WindowClose
 }
 
 export interface ActiveDeal {

@@ -326,6 +326,14 @@ The CLI name in docs is `openboarded`.
 
 **Rationale:** Munchkin-like interference ("curse during combat" vs "play an item any time") and chained reactions need nesting. A flat "finish this window before the next" model cannot represent that.
 
+**Implementation (BOO-161, `packages/core/src/windows/`):**
+
+- `open_window(name)` pushes a frame (`state.openWindows`, top = last). `FlowGame` blocks flow progress while any frame is open and asks the seat holding priority to play a matching action or `pass`.
+- Legal actions are those whose `timing` equals the window name (from step `options` with `timing:`, or the `windowActions` provider for cards in hand). `always` actions never appear in a window.
+- Playing an action resets that frame's pass count and moves priority to the next seat; a pass records the seat. Close rules: `all_pass` (default), `one_pass`, `{ after_n: n }`.
+- Action effects run immediately; "nesting" means an effect may open a window that stacks on top and resolves first. Effects are not deferred to stack resolution.
+- Games that never call `open_window` never enter window mode.
+
 ---
 
 ## D22 — Board is optional (was OQ8)

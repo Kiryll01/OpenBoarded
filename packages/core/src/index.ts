@@ -153,7 +153,24 @@ export type {
 } from './play/generator.js'
 
 export { FlowGame, createFlowGame, parseFlowSection, parseSubflowsSection, loadFlowGameYamlText, attachFlow } from './flow/index.js'
-export type { FlowGameOptions } from './flow/index.js'
+export type { FlowGameOptions, WindowActionContext } from './flow/index.js'
+
+export {
+  pushWindow,
+  popWindow,
+  topWindow,
+  nextEligible,
+  recordPass,
+  recordAction,
+  isWindowComplete,
+  registerWindowPrimitives,
+  resolveWindowAudience,
+  parseWindowsSection,
+  windowActions,
+  isWindowTimed,
+  PASS_ACTION_ID,
+} from './windows/index.js'
+export type { PushWindowParams } from './windows/index.js'
 
 export { buildPlayerView } from './play/view.js'
 

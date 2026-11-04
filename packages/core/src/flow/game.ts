@@ -1,20 +1,25 @@
 /**
  * Flow interpreter: game → round → turn → step (+ named subflows).
  * Drives `choose` among legal step options / effect pauses via DecisionRequest.
- * Does not implement windows or deals.
+ * Windows (D21): `open_window(name)` pushes a frame on the LIFO stack; while any
+ * frame is open the interpreter asks the seat holding priority to act or pass.
+ * Does not implement deals.
  */
 
 import './primitives.js'
+import '../windows/primitives.js'
+import { PASS_ACTION_ID, isWindowTimed, windowActions } from '../windows/legal.js'
+import { isWindowComplete, topWindow } from '../windows/stack.js'
 import {
   evaluateCandidateActions,
   toDecisionOptions,
 } from '../constraints/evaluate.js'
 import { createEngine, type Engine, type EngineResult } from '../engine.js'
-import { matchOption, type Seat } from '../play/generator.js'
+import { matchOption, option, type Seat } from '../play/generator.js'
 import type { DriveResult, Playable } from '../play/session.js'
 import type { Action, Effect, Expression, Phase, Step, SubflowDefinition } from '../types/concepts.js'
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
-import type { GameDefinition, PlayerView } from '../types/state.js'
+import type { ActiveWindow, GameDefinition, PlayerView } from '../types/state.js'
 import { evalEffect } from '../interpreter/eval.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
@@ -26,11 +31,24 @@ export interface FlowGameOptions {
   players: Seat[]
   /** Optional bindings available to step effects (board helpers, etc.). */
   bindings?: Record<string, unknown>
+  /**
+   * Extra actions a seat may play into an open window (e.g. cards in hand).
+   * Only those whose `timing` equals the window name are offered. Actions
+   * declared in flow step `options` with a `timing` are always included.
+   */
+  windowActions?: (ctx: WindowActionContext) => Action[]
+}
+
+export interface WindowActionContext {
+  seat: string
+  window: ActiveWindow
+  game: FlowGame
 }
 
 type PendingKind =
   | { kind: 'engine' }
   | { kind: 'options'; step: Step; legal: Action[]; request: DecisionRequest }
+  | { kind: 'window'; legal: Action[]; request: DecisionRequest }
 
 export class FlowGame implements Playable<PlayerView> {
   readonly definition: GameDefinition
@@ -48,6 +66,9 @@ export class FlowGame implements Playable<PlayerView> {
   private bindings: Record<string, unknown>
   /** Step whose `do` is in flight (engine pause). */
   private activeStep: Step | null = null
+  /** Window-timed actions declared in flow/subflow step options. */
+  private readonly declaredWindowActions: Action[]
+  private readonly windowActionProvider: ((ctx: WindowActionContext) => Action[]) | undefined
 
   constructor(opts: FlowGameOptions) {
     if (opts.players.length < 1) throw new Error('Need at least one player')
@@ -57,6 +78,8 @@ export class FlowGame implements Playable<PlayerView> {
     this.initialBindings = { ...(opts.bindings ?? {}) }
     this.bindings = { ...this.initialBindings }
     this.engine = createEngine(opts.definition)
+    this.windowActionProvider = opts.windowActions
+    this.declaredWindowActions = collectWindowTimedActions(opts.definition)
   }
 
   /** Expose bindings for pack helpers / tests. */
@@ -112,6 +135,8 @@ export class FlowGame implements Playable<PlayerView> {
       if (step) this.finishStep(step)
       return this.pump()
     }
+
+    if (this.pending.kind === 'window') return this.submitWindow(answer)
 
     // Option choose
     const { legal, request, step } = this.pending
@@ -177,6 +202,14 @@ export class FlowGame implements Playable<PlayerView> {
       }
 
       const state = this.engine.getState()
+
+      // An open window blocks flow progress until its top frame closes (D21).
+      if (state.openWindows.length > 0) {
+        const cont = this.runWindow()
+        if (cont) return cont
+        continue
+      }
+
       if (state.flowState.subflow) {
         const cont = this.runSubflowStep()
         if (cont) return cont
@@ -266,7 +299,9 @@ export class FlowGame implements Playable<PlayerView> {
     this.note(`Step ${step.id}`)
 
     if (step.options.length > 0) {
-      const candidates = evaluateCandidateActions(step.options, {
+      // Window-timed options are only playable inside their window.
+      const stepOptions = step.options.filter((a) => !isWindowTimed(a))
+      const candidates = evaluateCandidateActions(stepOptions, {
         bindings: { ...this.bindings, current_player: actor },
         evalExpr: (expr) => this.evalExpr(expr, actor),
       })
@@ -311,6 +346,88 @@ export class FlowGame implements Playable<PlayerView> {
 
     this.finishStep(step)
     return null
+  }
+
+  // ---------------------------------------------------------------------------
+  // Windows (D21)
+  // ---------------------------------------------------------------------------
+
+  /** Advance the top window frame: close it, or ask the seat with priority. */
+  private runWindow(): DriveResult | null {
+    const frame = topWindow(this.engine.getState())
+    if (!frame) return null
+    if (isWindowComplete(frame)) {
+      this.note(`Window ${frame.windowId} closes`)
+      this.engine.emitEvent('window_closed', { name: frame.windowId })
+      return null
+    }
+    const seat = frame.priority
+    const candidates = evaluateCandidateActions(this.windowActionsFor(seat, frame), {
+      bindings: { ...this.bindings, current_player: seat, window: frame.windowId },
+      evalExpr: (expr) => this.evalExpr(expr, seat),
+    })
+    const legal = candidates.filter((c) => !c.disabled).map((c) => c.action)
+    const request: DecisionRequest = {
+      type: 'decision',
+      id: `d${++this.decisionSeq}`,
+      player: seat,
+      kind: 'chooseOne',
+      prompt: `${this.playerName(seat)}: ${frame.windowId} window`,
+      options: [...toDecisionOptions(candidates), option(PASS_ACTION_ID, PASS_ACTION_ID)],
+    }
+    this.pending = { kind: 'window', legal, request }
+    return this.result(request)
+  }
+
+  private windowActionsFor(seat: string, frame: ActiveWindow): Action[] {
+    const provided = this.windowActionProvider?.({ seat, window: frame, game: this }) ?? []
+    return windowActions([...this.declaredWindowActions, ...provided], frame.windowId)
+  }
+
+  private submitWindow(answer: DecisionAnswer | unknown): DriveResult {
+    if (this.pending?.kind !== 'window') throw new Error('No pending window decision')
+    const { legal, request } = this.pending
+    const raw = isAnswer(answer) ? answer.value : answer
+    if (isAnswer(answer)) {
+      if (answer.id !== request.id) {
+        throw new Error(`Answer id "${answer.id}" does not match pending "${request.id}"`)
+      }
+      if (answer.player !== request.player) {
+        throw new Error(`Answer player "${answer.player}" does not match pending "${request.player}"`)
+      }
+    }
+    const matched = matchOption(
+      (request.options ?? []).filter((o) => !o.disabled),
+      raw,
+    )
+    if (!matched) return this.result(request)
+
+    const seat = request.player
+    const actionId = String(matched.value)
+    this.pending = null
+    if (actionId === PASS_ACTION_ID) {
+      this.note(`${this.playerName(seat)} passes`)
+      this.engine.emitEvent('window_passed', { seat })
+      return this.pump()
+    }
+
+    const action = legal.find((a) => a.id === actionId)
+    this.note(`${this.playerName(seat)} plays ${actionId}`)
+    // Acting resets the pass count on the frame it is played into, before the
+    // effect runs, so a window the effect opens stacks on top of it.
+    this.engine.emitEvent('window_acted', { seat, action: actionId })
+    const effect = action ? windowActionEffect(action) : null
+    if (effect) {
+      this.activeStep = null
+      if (action?.undoable) this.engine.markNextEffectUndoable()
+      const run = this.runEffect(effect, seat)
+      if (run.pendingDecision) {
+        this.pending = { kind: 'engine' }
+        return this.result(run.pendingDecision)
+      }
+      if (this.engine.getState().ended) return this.result(null)
+    }
+    return this.pump()
   }
 
   private runSubflowStep(): DriveResult | null {
@@ -463,7 +580,10 @@ export class FlowGame implements Playable<PlayerView> {
   }
 
   private activePlayerName(): string {
-    const id = this.engine.getState().flowState.activePlayer
+    return this.playerName(this.engine.getState().flowState.activePlayer)
+  }
+
+  private playerName(id: string): string {
     return this.players.find((p) => p.id === id)?.name ?? id
   }
 
@@ -497,6 +617,27 @@ export class FlowGame implements Playable<PlayerView> {
       log: this.log,
     }
   }
+}
+
+/** Window-timed actions declared in step options (flow phases and subflows). */
+function collectWindowTimedActions(def: GameDefinition): Action[] {
+  const out: Action[] = []
+  const visit = (steps: Step[]): void => {
+    for (const step of steps) {
+      for (const a of step.options) if (isWindowTimed(a)) out.push(a)
+    }
+  }
+  for (const phase of def.flow.phases) visit(phase.steps)
+  for (const sub of Object.values(def.subflows)) visit(sub.steps)
+  return out
+}
+
+/** Cost (if any) then effect, as one effect. */
+function windowActionEffect(action: Action): Effect | null {
+  if (action.cost && action.effect) {
+    return { kind: 'sequence', steps: [action.cost, action.effect] }
+  }
+  return action.effect ?? action.cost
 }
 
 function initialDirection(order: Phase['order']): number {

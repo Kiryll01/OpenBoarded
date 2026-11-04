@@ -9,7 +9,7 @@
 import type { Effect, Entity, Trigger } from './types/concepts.js'
 import type { GameDefinition, GameState, PlayerView } from './types/state.js'
 import type { DecisionAnswer, DecisionRequest } from './types/decisions.js'
-import type { GameEvent } from './types/events.js'
+import type { EventType, GameEvent } from './types/events.js'
 import type { Winner } from './types/winner.js'
 import { emptyDefinition } from './definition.js'
 import { EventLog } from './events/log.js'
@@ -38,6 +38,8 @@ export interface Engine {
   setBinding(name: string, value: unknown): void
   getStat(targetId: string, statId: string): number
   emitCustom(name: string, payload?: Record<string, unknown>): EngineResult
+  /** Emit any event type (applied through the normal event log + triggers). */
+  emitEvent(type: EventType, payload?: Record<string, unknown>): EngineResult
 
   /** Signal that the next runEffect call is for an undoable action. Saves a checkpoint. */
   markNextEffectUndoable(): void
@@ -142,6 +144,12 @@ class EngineImpl implements Engine {
       type: `custom:${name}`,
       payload,
     })
+    return this.result()
+  }
+
+  emitEvent(type: EventType, payload: Record<string, unknown> = {}): EngineResult {
+    this.ensureStarted()
+    this.log.emit({ type, payload })
     return this.result()
   }
 
