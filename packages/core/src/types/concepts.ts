@@ -133,6 +133,11 @@ export interface Step {
   do: Effect | null
   // Named legal actions; the interpreter `choose`s among those that pass `when`.
   options: Action[]
+  /**
+   * Run this step N times in a row (`repeat: rules.actions_per_turn`).
+   * Evaluated each time the step is entered; `when` / no legal option ends it early.
+   */
+  repeat?: Expression
 }
 
 /** Named subflow body, started via `start(subflow, name, …)`. */
@@ -316,6 +321,12 @@ export interface Trigger {
   mode: 'after' | 'instead'
   effect: Effect
   source: string         // entity id that owns this trigger
+  /**
+   * Let this trigger fire again while it is already running (a chain such as
+   * outbreak -> neighbours -> outbreak), up to this many nested firings.
+   * Absent = the re-entrancy guard blocks it.
+   */
+  chain?: number
 }
 
 // ---------------------------------------------------------------------------

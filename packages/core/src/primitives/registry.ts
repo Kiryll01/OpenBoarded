@@ -53,6 +53,9 @@ export interface PrimitiveDef {
   // Whether this primitive pauses and asks for player input (via ctx.ask()).
   // The checker uses this to flag effects that always pause.
   isPausePoint?: boolean
+  // Accept arbitrary extra named arguments (`fire_trigger(outbreak, city: c)`);
+  // the primitive reads them from `args` by name.
+  openArgs?: boolean
   // The actual implementation, called by the interpreter.
   run(ctx: PrimitiveContext, args: Record<string, unknown>): unknown
 }

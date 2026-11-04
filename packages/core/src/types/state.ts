@@ -52,6 +52,8 @@ export interface GameDefinition {
   dealDefinitions: Deal[]
   // Game-level triggers active for the entire game
   triggers: Trigger[]
+  // `mode: cooperative` — one shared outcome (win = everyone, lose = no winner).
+  mode?: 'competitive' | 'cooperative'
   // Optional spatial topology. Absent for non-board games (DECISIONS.md D22).
   board?: Board
   // Optional storyteller / npc actor (DECISIONS.md D23).
@@ -189,6 +191,8 @@ export interface FlowState {
    * (Rail last-round: a finite number of remaining seats).
    */
   remainingTurns?: number
+  /** Completed iterations of the current `repeat:` step (absent = 0). */
+  stepRepeat?: number
   subflow: SubflowState | null
 }
 

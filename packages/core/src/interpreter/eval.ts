@@ -160,6 +160,12 @@ function resolveIdent(path: string[], env: EvalEnv): unknown {
   const fromBindings = lookup(env.bindings, path)
   if (fromBindings !== undefined) return fromBindings
 
+  // `rules.hand_limit` reads the game.yaml `rules:` default.
+  if (path.length === 2 && path[0] === 'rules') {
+    const rule = env.definition.ruleDefinitions.find((r) => r.id === path[1])
+    if (rule !== undefined) return rule.default
+  }
+
   if (path.length === 1) {
     const name = path[0]!
     const entity = env.state.entities.get(name)

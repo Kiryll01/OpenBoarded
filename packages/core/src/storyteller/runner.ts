@@ -27,9 +27,12 @@ if (!getPrimitive('fire_trigger')) {
     name: 'fire_trigger',
     params: { name: { type: { kind: 'string' } } },
     returns: { kind: 'string' },
+    openArgs: true,
     run(ctx, args) {
       const name = asString(args['name'])
-      ctx.emit({ type: `custom:${name}`, payload: { source: ctx.actor } })
+      // Extra named args (`fire_trigger(outbreak, city: c)`) ride along as payload.
+      const { name: _name, ...extra } = args
+      ctx.emit({ type: `custom:${name}`, payload: { ...extra, source: ctx.actor } })
       return name
     },
   })

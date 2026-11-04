@@ -116,7 +116,8 @@ export function loadGameYamlText(
   const statDefinitions = parseStats(doc['stats'], file, diagnostics)
   const ruleDefinitions = parseRules(doc['rules'], file, diagnostics)
   const { entityTypes, tableJobs } = parseEntities(doc['entities'], file, diagnostics)
-  const { endCondition, winner } = parseEnd(doc['end'], file, diagnostics)
+  const mode = parseMode(doc['mode'], file, diagnostics)
+  const { endCondition, winner } = parseEnd(doc['end'], file, diagnostics, mode)
   const flow = parseFlowSection(doc['flow'], file, diagnostics)
   const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
   const constraints = parseGameConstraints(doc['constraints'], `${file}:constraints`, diagnostics)
@@ -148,6 +149,7 @@ export function loadGameYamlText(
     winner,
     constraints,
     triggers,
+    ...(mode ? { mode } : {}),
     ...(board ? { board } : {}),
     ...(storyteller ? { storyteller } : {}),
     ...(botInfo ? { botInfo } : {}),
@@ -611,10 +613,27 @@ function compileTemplateEffects(template: EntityTemplate): EntityTemplate {
 // End condition
 // ---------------------------------------------------------------------------
 
+/** `mode: cooperative` (one shared outcome) or `competitive` (default). */
+function parseMode(
+  raw: unknown,
+  file: string,
+  diagnostics: LoadDiagnostic[],
+): GameDefinition['mode'] | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (raw === 'cooperative' || raw === 'competitive') return raw
+  diagnostics.push({
+    severity: 'error',
+    file,
+    message: `mode must be "cooperative" or "competitive" (got ${JSON.stringify(raw)})`,
+  })
+  return undefined
+}
+
 function parseEnd(
   raw: unknown,
   file: string,
   diagnostics: LoadDiagnostic[],
+  mode?: GameDefinition['mode'],
 ): { endCondition: Expression; winner: Expression } {
   let endCondition: Expression = { kind: 'literal', value: false }
   let winner: Expression = { kind: 'literal', value: false }
@@ -635,6 +654,48 @@ function parseEnd(
   }
   if (o['winner'] !== undefined) {
     winner = parseLooseExpression(o['winner'], `${file}:end.winner`, diagnostics)
+  }
+
+  // `win_when` / `lose_when`: the game ends on either. A win names `winner`
+  // (`mode: cooperative` defaults it to `all`); a loss has no winner, which in
+  // a cooperative game is the shared loss.
+  const winWhen =
+    o['win_when'] !== undefined
+      ? parseLooseExpression(o['win_when'], `${file}:end.win_when`, diagnostics)
+      : null
+  const loseWhen =
+    o['lose_when'] !== undefined
+      ? parseLooseExpression(o['lose_when'], `${file}:end.lose_when`, diagnostics)
+      : null
+  if (winWhen || loseWhen) {
+    if (o['when'] !== undefined) {
+      diagnostics.push({
+        severity: 'error',
+        file,
+        message: 'end.when cannot be combined with end.win_when / end.lose_when',
+      })
+    }
+    const either = [winWhen, loseWhen].filter((e): e is Expression => e !== null)
+    endCondition =
+      either.length === 1
+        ? either[0]!
+        : { kind: 'call', name: 'or', args: {}, positional: either }
+    if (winWhen) {
+      let winnerExpr: Expression | null =
+        o['winner'] !== undefined ? winner : null
+      if (!winnerExpr && mode === 'cooperative') winnerExpr = { kind: 'ident', path: ['all'] }
+      if (!winnerExpr) {
+        diagnostics.push({
+          severity: 'error',
+          file,
+          message: 'end.win_when needs end.winner (or mode: cooperative, where everyone wins)',
+        })
+        winnerExpr = { kind: 'literal', value: false }
+      }
+      winner = { kind: 'if', condition: winWhen, then: winnerExpr, else: { kind: 'literal', value: false } }
+    } else {
+      winner = { kind: 'literal', value: false }
+    }
   }
   return { endCondition, winner }
 }
@@ -696,7 +757,11 @@ function parseTriggerList(
   const triggers: Trigger[] = []
   for (const [i, item] of raw.entries()) {
     try {
-      triggers.push(parseTrigger(item, file, i, defaultSource))
+      const trigger = parseTrigger(item, file, i, defaultSource)
+      for (const d of checkEffect(trigger.effect, { file })) {
+        diagnostics.push({ ...d, message: `triggers[${i}].effect: ${d.message}` })
+      }
+      triggers.push(trigger)
     } catch (err) {
       pushCaught(diagnostics, file, err)
     }
@@ -721,11 +786,12 @@ function parseTrigger(
   const source = String(o['source'] ?? defaultSource)
 
   let effect: EffectNode = { kind: 'sequence', steps: [] }
-  if (o['effect'] !== undefined) {
+  const effectSource = o['effect'] ?? o['do']
+  if (effectSource !== undefined) {
     try {
-      effect = typeof o['effect'] === 'string'
-        ? parseEffect(o['effect'])
-        : yamlToEffect(o['effect'])
+      effect = typeof effectSource === 'string'
+        ? parseEffect(effectSource)
+        : yamlToEffect(effectSource)
     } catch (err) {
       throw new Error(`triggers[${index}].effect: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -736,8 +802,19 @@ function parseTrigger(
     when = parseLooseExpression(o['when'], `${file}:triggers[${index}].when`)
   }
 
-  return { id, on, when, mode, effect, source }
+  // `chain: true` (or a depth) lets the trigger re-enter itself; see Trigger.chain.
+  const chainRaw = o['chain']
+  const chain =
+    chainRaw === true
+      ? DEFAULT_CHAIN_DEPTH
+      : typeof chainRaw === 'number' && chainRaw >= 1
+        ? Math.floor(chainRaw)
+        : undefined
+
+  return { id, on, when, mode, effect, source, ...(chain !== undefined ? { chain } : {}) }
 }
+
+const DEFAULT_CHAIN_DEPTH = 64
 
 // ---------------------------------------------------------------------------
 // Shared helpers

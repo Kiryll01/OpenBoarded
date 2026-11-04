@@ -146,7 +146,7 @@ function checkCall(call: PrimitiveCall, ctx: EffectCheckContext): ParamType {
   for (const name of Object.keys(bound)) {
     if (!(name in def.params)) {
       // `start(subflow, name, …)` accepts arbitrary named subflow args.
-      if (call.name === 'start') continue
+      if (call.name === 'start' || def.openArgs) continue
       const suggestion = didYouMean(name, paramNames)
       const diagnostic: LoadDiagnostic = {
         severity: 'error',
