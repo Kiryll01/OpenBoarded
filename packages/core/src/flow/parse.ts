@@ -136,7 +136,16 @@ function parseStep(
     doEffect = parseEffectNode(o['do'], `${at}.do`, diagnostics)
   }
   const options = parseOptions(o['options'], `${at}.options`, diagnostics)
+  const repeatUntil = typeof o['repeat_until'] === 'string' ? o['repeat_until'] : undefined
+  if (repeatUntil !== undefined && !options.some((a) => a.id === repeatUntil)) {
+    diagnostics.push({
+      severity: 'error',
+      file: at,
+      message: `${at}: repeat_until "${repeatUntil}" is not one of the step's options`,
+    })
+  }
   const step: Step = { id, type, when, do: doEffect, options }
+  if (repeatUntil !== undefined) step.repeatUntil = repeatUntil
   if (o['repeat'] !== undefined) {
     step.repeat = parseLoose(o['repeat'], `${at}.repeat`, diagnostics)
   }

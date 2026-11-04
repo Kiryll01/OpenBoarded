@@ -1,7 +1,7 @@
 import type { EffectNode, Expression, PrimitiveCall } from '../types/concepts.js'
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
 import type { GameDefinition, GameState } from '../types/state.js'
-import type { ParamType, PrimitiveContext } from '../primitives/registry.js'
+import type { ParamSchema, ParamType, PrimitiveContext, PrimitiveDef } from '../primitives/registry.js'
 import { getPrimitive } from '../primitives/registry.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
@@ -51,19 +51,35 @@ function evalNode(node: EffectNode, env: EvalEnv): unknown {
   return strategy(node, env)
 }
 
+const paramEntryCache = new WeakMap<object, Array<[string, ParamSchema]>>()
+
+/** A primitive's declared params in order (cached: calls are the interpreter's hot path). */
+function paramEntries(def: PrimitiveDef): Array<[string, ParamSchema]> {
+  let entries = paramEntryCache.get(def)
+  if (!entries) {
+    entries = Object.entries(def.params)
+    paramEntryCache.set(def, entries)
+  }
+  return entries
+}
+
 function evalCall(call: PrimitiveCall, env: EvalEnv): unknown {
   const def = getPrimitive(call.name)
   if (!def) throw new Error(`Unknown primitive "${call.name}" (run the checker first)`)
 
-  const paramNames = Object.keys(def.params)
-  const boundNodes: Record<string, EffectNode> = { ...call.args }
-  call.positional.forEach((arg, i) => {
-    const name = paramNames[i]
-    if (name && boundNodes[name] === undefined) boundNodes[name] = arg
-  })
+  const entries = paramEntries(def)
+  // After the checker ran, positionals are folded into `args`; only copy when some remain.
+  let boundNodes: Record<string, EffectNode> = call.args
+  if (call.positional.length > 0) {
+    boundNodes = { ...call.args }
+    call.positional.forEach((arg, i) => {
+      const name = entries[i]?.[0]
+      if (name && boundNodes[name] === undefined) boundNodes[name] = arg
+    })
+  }
 
   const args: Record<string, unknown> = {}
-  for (const [name, schema] of Object.entries(def.params)) {
+  for (const [name, schema] of entries) {
     const node = boundNodes[name]
     if (!node) {
       if (schema.default !== undefined) args[name] = schema.default
@@ -74,10 +90,10 @@ function evalCall(call: PrimitiveCall, env: EvalEnv): unknown {
       : evalNode(node, env)
   }
   // Pass through undeclared named args (e.g. start(subflow, combat, monster: …)).
-  for (const [name, node] of Object.entries(boundNodes)) {
+  for (const name in boundNodes) {
     if (Object.prototype.hasOwnProperty.call(args, name)) continue
     if (Object.prototype.hasOwnProperty.call(def.params, name)) continue
-    args[name] = evalNode(node, env)
+    args[name] = evalNode(boundNodes[name]!, env)
   }
 
   const ctx = makeContext(env)
@@ -89,71 +105,106 @@ function isDeferredExpr(type: ParamType): boolean {
 }
 
 function makeContext(env: EvalEnv): PrimitiveContext {
-  return {
-    get state() {
-      return env.state
-    },
-    get definition() {
-      return env.definition
-    },
-    actor: env.actor,
-    emit(event) {
-      env.log.emit(event)
-    },
-    ask(request) {
-      const recorded = env.recorded[env.askIndex.n]
-      env.askIndex.n++
-      if (recorded !== undefined) {
-        return recorded
-      }
+  return new EvalContext(env)
+}
 
-      const id = `d${env.recorded.length + 1}`
-      const full: DecisionRequest = {
-        type: 'decision',
-        id,
-        player: request.player,
-        kind: request.kind,
-        prompt: request.prompt,
-      }
-      if (request.options) full.options = request.options
-      if (request.from !== undefined) full.from = request.from
-      if (request.filter !== undefined) full.filter = request.filter
-      if (request.min !== undefined) full.min = request.min
-      if (request.max !== undefined) full.max = request.max
-      if (request.range) full.range = request.range
-      env.log.emit({
-        type: 'decision_requested',
-        payload: { id: full.id, player: full.player, kind: full.kind, prompt: full.prompt },
-      })
-      throw new PauseError(full)
-    },
-    getStat(statId, playerId) {
-      return computeStat(env.state, playerId ?? env.actor, statId)
-    },
-    getRule(ruleId) {
-      const rule = env.definition.ruleDefinitions.find((r) => r.id === ruleId)
-      return rule?.default ?? 0
-    },
-    fizzle() {
-      throw new FizzleSignal()
-    },
-    random() {
-      return env.rng.random()
-    },
-    randomInt(min, max) {
-      return env.rng.randomInt(min, max)
-    },
-    eval(expr: Expression, bindings?: Record<string, unknown>) {
-      if (!bindings || Object.keys(bindings).length === 0) {
-        return evalNode(expr, env)
-      }
-      const inner: EvalEnv = {
-        ...env,
-        bindings: { ...env.bindings, ...bindings },
-      }
-      return evalNode(expr, inner)
-    },
+/**
+ * The context handed to every primitive call. A class (methods on the prototype)
+ * rather than an object literal of closures: rules call primitives millions of
+ * times per game, and this keeps each call to a single small allocation.
+ */
+class EvalContext implements PrimitiveContext {
+  readonly actor: string
+
+  constructor(private readonly env: EvalEnv) {
+    this.actor = env.actor
   }
+
+  get state() {
+    return this.env.state
+  }
+
+  get definition() {
+    return this.env.definition
+  }
+
+  emit(event: Parameters<PrimitiveContext['emit']>[0]): void {
+    this.env.log.emit(event)
+  }
+
+  ask(request: Parameters<PrimitiveContext['ask']>[0]): DecisionAnswer['value'] {
+    const env = this.env
+    const recorded = env.recorded[env.askIndex.n]
+    env.askIndex.n++
+    if (recorded !== undefined) {
+      return recorded
+    }
+
+    const id = `d${env.recorded.length + 1}`
+    const full: DecisionRequest = {
+      type: 'decision',
+      id,
+      player: request.player,
+      kind: request.kind,
+      prompt: request.prompt,
+    }
+    if (request.options) full.options = request.options
+    if (request.from !== undefined) full.from = request.from
+    if (request.filter !== undefined) full.filter = request.filter
+    if (request.min !== undefined) full.min = request.min
+    if (request.max !== undefined) full.max = request.max
+    if (request.range) full.range = request.range
+    env.log.emit({
+      type: 'decision_requested',
+      payload: { id: full.id, player: full.player, kind: full.kind, prompt: full.prompt },
+    })
+    throw new PauseError(full)
+  }
+
+  getStat(statId: string, playerId?: string): number {
+    return statValue(this.env, playerId ?? this.env.actor, statId)
+  }
+
+  getRule(ruleId: string) {
+    const rule = this.env.definition.ruleDefinitions.find((r) => r.id === ruleId)
+    return rule?.default ?? 0
+  }
+
+  fizzle(): never {
+    throw new FizzleSignal()
+  }
+
+  random(): number {
+    return this.env.rng.random()
+  }
+
+  randomInt(min: number, max: number): number {
+    return this.env.rng.randomInt(min, max)
+  }
+
+  eval(expr: Expression, bindings?: Record<string, unknown>): unknown {
+    const env = this.env
+    if (!bindings) return evalNode(expr, env)
+    for (const _ in bindings) {
+      return evalNode(expr, { ...env, bindings: { ...env.bindings, ...bindings } })
+    }
+    return evalNode(expr, env)
+  }
+}
+
+/**
+ * A stat's current value. A stat declared in game.yaml with an expression base
+ * (`stats.vp.base: sum(...)`) is derived: the expression is evaluated with
+ * `owner` bound to the target, then modifiers layer on top as usual.
+ */
+export function statValue(env: EvalEnv, target: string, statId: string): number {
+  const def = env.definition.statDefinitions.find((s) => s.id === statId)
+  if (def && typeof def.base === 'object') {
+    const value = evalNode(def.base, { ...env, bindings: { ...env.bindings, owner: target } })
+    const base = typeof value === 'boolean' ? Number(value) : Number(value ?? 0)
+    return computeStat(env.state, target, statId, Number.isFinite(base) ? base : 0)
+  }
+  return computeStat(env.state, target, statId)
 }
 
 function resolveIdent(path: string[], env: EvalEnv): unknown {

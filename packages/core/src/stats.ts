@@ -6,10 +6,16 @@ import type { Modifier } from './types/concepts.js'
  * base → set → add → multiply → clamp
  * (DECISIONS.md D9). Same-layer modifiers apply in timestamp / insertion order.
  */
-export function computeStat(state: GameState, targetId: string, statId: string): number {
+export function computeStat(
+  state: GameState,
+  targetId: string,
+  statId: string,
+  /** Base from a derived stat's expression (see `statValue`); replaces the entity prop. */
+  baseOverride?: number,
+): number {
   const entity = state.entities.get(targetId)
   const raw = entity?.props[statId]
-  const base = typeof raw === 'number' ? raw : 0
+  const base = baseOverride ?? (typeof raw === 'number' ? raw : 0)
 
   const mods = state.modifiers.filter((m) => m.target === targetId && m.statId === statId)
 

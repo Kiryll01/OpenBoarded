@@ -138,6 +138,11 @@ export interface Step {
    * Evaluated each time the step is entered; `when` / no legal option ends it early.
    */
   repeat?: Expression
+  /**
+   * Option id that ends this step. While set, the step is offered again after
+   * every other option (build, trade, ...) until the player picks this one.
+   */
+  repeatUntil?: string
 }
 
 /** Named subflow body, started via `start(subflow, name, …)`. */

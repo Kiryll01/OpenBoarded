@@ -67,6 +67,12 @@ export class FlowGame implements Playable<PlayerView> {
   private bindings: Record<string, unknown>
   /** Step whose `do` is in flight (engine pause). */
   private activeStep: Step | null = null
+  /** True when `activeStep` is a subflow's own step (not the step that started the subflow). */
+  private activeStepInSubflow = false
+  /** Option id whose effect is in flight (null for a step's own `do`). */
+  private activeActionId: string | null = null
+  /** True while a setup phase's `do` effect is paused on a decision. */
+  private setupEffectPaused = false
   /** Window-timed actions declared in flow/subflow step options. */
   private readonly declaredWindowActions: Action[]
   private readonly windowActionProvider: ((ctx: WindowActionContext) => Action[]) | undefined
@@ -115,6 +121,8 @@ export class FlowGame implements Playable<PlayerView> {
     this.setupDone = false
     this.pending = null
     this.activeStep = null
+    this.activeStepInSubflow = false
+    this.setupEffectPaused = false
     this.decisionSeq = 0
     this.storyteller = this.definition.storyteller
       ? new StorytellerRunner(this.definition.storyteller, {
@@ -144,13 +152,22 @@ export class FlowGame implements Playable<PlayerView> {
       }
       this.pending = null
       if (this.engine.getState().ended) return this.result(null)
+      if (this.setupEffectPaused) {
+        // The setup phase's `do` has now run to completion: move past it.
+        this.setupEffectPaused = false
+        this.phaseIndex += 1
+        return this.pump()
+      }
       const step = this.activeStep
       this.activeStep = null
-      if (this.engine.getState().flowState.subflow) {
+      if (!this.activeStepInSubflow && this.engine.getState().flowState.subflow) {
         // Parent step resumes after subflow; do not advance yet.
         return this.pump()
       }
-      if (step) this.finishStep(step)
+      if (step) {
+        if (step.repeatUntil !== undefined && this.activeActionId !== step.repeatUntil) return this.pump()
+        this.finishStep(step)
+      }
       return this.pump()
     }
 
@@ -178,8 +195,11 @@ export class FlowGame implements Playable<PlayerView> {
     const action = legal.find((a) => a.id === actionId)
     this.pending = null
     this.note(`${this.activePlayerName()} chooses ${actionId}`)
+    const inSubflow = this.engine.getState().flowState.subflow !== null
     if (action?.effect) {
       this.activeStep = step
+      this.activeStepInSubflow = inSubflow
+      this.activeActionId = actionId
       if (action.undoable) this.engine.markNextEffectUndoable()
       const run = this.runEffect(action.effect)
       if (run.pendingDecision) {
@@ -188,10 +208,12 @@ export class FlowGame implements Playable<PlayerView> {
       }
       this.activeStep = null
       if (this.engine.getState().ended) return this.result(null)
-      if (this.engine.getState().flowState.subflow) {
+      if (!inSubflow && this.engine.getState().flowState.subflow) {
         return this.pump()
       }
     }
+    // A repeating step stays open until its closing option is chosen.
+    if (step.repeatUntil !== undefined && actionId !== step.repeatUntil) return this.pump()
     this.finishStep(step)
     return this.pump()
   }
@@ -296,6 +318,7 @@ export class FlowGame implements Playable<PlayerView> {
         const run = this.runEffect(phase.do, this.players[0]?.id ?? '')
         if (run.pendingDecision) {
           this.pending = { kind: 'engine' }
+          this.setupEffectPaused = true
           return this.result(run.pendingDecision)
         }
         if (this.engine.getState().ended) return this.result(null)
@@ -372,7 +395,10 @@ export class FlowGame implements Playable<PlayerView> {
     }
 
     if (step.do) {
+      const inSubflow = fs.subflow !== null
       this.activeStep = step
+      this.activeStepInSubflow = inSubflow
+      this.activeActionId = null
       const run = this.runEffect(step.do, actor)
       if (run.pendingDecision) {
         this.pending = { kind: 'engine' }
@@ -380,7 +406,8 @@ export class FlowGame implements Playable<PlayerView> {
       }
       this.activeStep = null
       if (this.engine.getState().ended) return this.result(null)
-      if (this.engine.getState().flowState.subflow) {
+      // This step started a subflow: it resumes after the subflow ends.
+      if (!inSubflow && this.engine.getState().flowState.subflow) {
         return null
       }
       this.finishStep(step)

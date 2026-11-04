@@ -15,11 +15,10 @@ import { emptyDefinition } from './definition.js'
 import { EventLog } from './events/log.js'
 import { parseEffect } from './parser/index.js'
 import { checkEffect } from './checker/index.js'
-import { evalEffect } from './interpreter/eval.js'
+import { evalEffect, statValue } from './interpreter/eval.js'
 import { FizzleSignal, PauseError } from './interpreter/signals.js'
 import { SeededRng } from './rng.js'
 import { cloneState } from './state/clone.js'
-import { computeStat } from './stats.js'
 import { evaluateEndCondition } from './end-condition/evaluate.js'
 import { buildPlayerView } from './play/view.js'
 import { TriggerRegistry, isDiscardSpace } from './triggers/registry.js'
@@ -144,7 +143,21 @@ class EngineImpl implements Engine {
   }
 
   getStat(targetId: string, statId: string): number {
-    return computeStat(this.state, targetId, statId)
+    // Goes through statValue so stats declared with an expression base are derived.
+    return statValue(
+      {
+        state: this.state,
+        definition: this.definition,
+        actor: targetId,
+        bindings: this.bindings,
+        log: this.log,
+        rng: this.rng,
+        recorded: [],
+        askIndex: { n: 0 },
+      },
+      targetId,
+      statId,
+    )
   }
 
   emitCustom(name: string, payload: Record<string, unknown> = {}): EngineResult {

@@ -1,5 +1,8 @@
 import type { GameDefinition, GameState, PlayerView, RevealedView, SpaceView } from '../types/state.js'
+import { statValue } from '../interpreter/eval.js'
 import { computeStat } from '../stats.js'
+import { EventLog } from '../events/log.js'
+import { SeededRng } from '../rng.js'
 import { resolveSpace } from '../spaces.js'
 
 /**
@@ -16,6 +19,17 @@ export function buildPlayerView(
   opts: { revealAll?: boolean } = {},
 ): PlayerView {
   const spaces: Record<string, SpaceView> = {}
+  // Derived stats (expression bases) are evaluated read-only against this state.
+  const statEnv = {
+    state,
+    definition: def,
+    actor: playerId,
+    bindings: {},
+    log: new EventLog(state),
+    rng: new SeededRng(state.seed),
+    recorded: [] as unknown[],
+    askIndex: { n: 0 },
+  }
 
   for (const [id, spaceState] of state.spaces) {
     // `hand:ada` is Ada's instance of the per-player `hand` space.
@@ -51,7 +65,7 @@ export function buildPlayerView(
       id: p.id,
       name: p.name,
       stats: Object.fromEntries(
-        def.statDefinitions.map((stat) => [stat.id, computeStat(state, p.id, stat.id)]),
+        def.statDefinitions.map((stat) => [stat.id, viewStat(statEnv, p.id, stat.id)]),
       ),
     })),
     spaces,
@@ -86,4 +100,13 @@ function revealedTo(state: GameState, playerId: string): RevealedView[] {
     })
   }
   return out
+}
+
+/** A view must never crash: a derived stat that cannot evaluate shows its plain value. */
+function viewStat(env: Parameters<typeof statValue>[0], target: string, statId: string): number {
+  try {
+    return statValue(env, target, statId)
+  } catch {
+    return computeStat(env.state, target, statId)
+  }
 }

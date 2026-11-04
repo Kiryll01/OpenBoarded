@@ -27,6 +27,7 @@ import { registerSpaceOps } from './space-ops.js'
 import { registerOpsPrimitives } from './ops.js'
 import { registerZonePrimitives } from './zones.js'
 import { ownerOfSpace, refillSource, spaceHasRoom } from '../spaces.js'
+import { registerExtraPrimitives } from './extra.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -126,6 +127,8 @@ export function registerBuiltins(): void {
       prompt: { type: { kind: 'string' }, optional: true },
       // Bot hint (D20): per-item weight lambda, e.g. weight: c => c.props.priority
       weight: { type: { kind: 'expr' }, optional: true },
+      // Who answers; defaults to the acting player (e.g. `player: victim` for a forced choice).
+      player: { type: { kind: 'player' }, optional: true },
     },
     returns: { kind: 'entity' },
     isPausePoint: true,
@@ -138,7 +141,7 @@ export function registerBuiltins(): void {
       const weight = args['weight'] as EffectNode | undefined
       const picked = ctx.ask({
         type: 'decision',
-        player: ctx.actor,
+        player: args['player'] === undefined ? ctx.actor : asString(args['player']),
         kind: 'chooseOne',
         prompt,
         options: from.map((item) => {
@@ -851,3 +854,4 @@ registerSpaceOps()
 registerGameOps()
 registerOpsPrimitives()
 registerZonePrimitives()
+registerExtraPrimitives()

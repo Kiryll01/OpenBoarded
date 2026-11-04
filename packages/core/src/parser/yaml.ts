@@ -59,6 +59,22 @@ export function yamlToEffect(doc: unknown): EffectNode {
           : { kind: 'sequence', steps: [] },
       }
     }
+    if ('forEach' in o) {
+      // `forEach: "tile in boardTiles()"` + `do: <effect>` loops a whole YAML
+      // effect (sequence, bind, if, nested forEach) over a list.
+      const head = /^\s*([A-Za-z_]\w*)\s+in\s+([\s\S]+)$/.exec(String(o['forEach']))
+      if (!head) throw new ParseError('forEach must read "<name> in <list expression>"', 1, 1)
+      if (!('do' in o)) throw new ParseError('forEach needs a "do" effect', 1, 1)
+      return {
+        kind: 'call',
+        name: 'forEach',
+        args: {},
+        positional: [
+          parseExpression(head[2]!.trim()),
+          { kind: 'lambda', params: [head[1]!], body: yamlToEffect(o['do']) },
+        ],
+      }
+    }
     if ('condition' in o && 'then' in o) {
       return {
         kind: 'if',
