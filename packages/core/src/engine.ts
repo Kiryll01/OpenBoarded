@@ -64,6 +64,8 @@ export interface SandboxSpec {
   players: { id: string; name: string }[]
   entities?: Entity[]
   bindings?: Record<string, unknown>
+  /** Optional board topology (omit for a board-less sandbox). */
+  board?: import('./types/concepts.js').Board
 }
 
 export function createEngine(definition: GameDefinition): Engine {
@@ -74,6 +76,7 @@ export function createSandbox(spec: SandboxSpec): Engine {
   const definition = emptyDefinition({
     id: spec.id ?? 'sandbox',
     name: spec.name ?? 'Sandbox',
+    ...(spec.board ? { board: spec.board } : {}),
   })
   const engine = createEngine(definition)
   engine.startGame(spec.players, spec.seed)

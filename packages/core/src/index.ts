@@ -27,6 +27,10 @@ export type {
   Deal,
   Trigger,
   Board,
+  BoardKind,
+  BoardLayout,
+  BoardNode,
+  BoardEdge,
   Storyteller,
 } from './types/concepts.js'
 
@@ -177,6 +181,10 @@ export { buildPlayerView } from './play/view.js'
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
 export { adjacency, connected, longestPath } from './board/graph.js'
 export type { UndirectedEdge } from './board/graph.js'
+export { Topology, topologyOf } from './board/topology.js'
+export type { SpaceKind } from './board/topology.js'
+export { parseBoardSection } from './board/parse.js'
+export { boardTopology, registerBoardPrimitives } from './board/primitives.js'
 
 export { evaluateEndCondition, normalizeWinner } from './end-condition/evaluate.js'
 export type { EndConditionCtx } from './end-condition/evaluate.js'
