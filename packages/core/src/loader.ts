@@ -26,6 +26,7 @@ import { parseBoardSection } from './board/parse.js'
 import { parseFlowSection, parseSubflowsSection } from './flow/parse.js'
 import { parseStorytellerFromDoc } from './storyteller/parse.js'
 import { parseBotSection } from './bot/parse.js'
+import { parseConstants } from './constants.js'
 import { ParseError } from './parser/error.js'
 import { parseEffect, parseExpression, yamlToEffect } from './parser/index.js'
 import { loadYamlTable, TableLoadError } from './table/index.js'
@@ -124,6 +125,7 @@ export function loadGameYamlText(
   const board = parseBoardSection(doc['board'], file, diagnostics)
   const storyteller = parseStorytellerFromDoc(doc, file, diagnostics)
   const botInfo = parseBotSection(doc, file, diagnostics)
+  const constants = parseConstants(doc['constants'], file, diagnostics)
 
   const gameDir = options.gameDir ?? path.dirname(file)
   const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics)
@@ -148,6 +150,7 @@ export function loadGameYamlText(
     winner,
     constraints,
     triggers,
+    ...(constants ? { constants } : {}),
     ...(board ? { board } : {}),
     ...(storyteller ? { storyteller } : {}),
     ...(botInfo ? { botInfo } : {}),

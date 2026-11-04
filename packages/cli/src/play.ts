@@ -24,7 +24,8 @@ import { HumanController } from './human.js'
 interface PackRuntime {
   createGame: (opts: {
     seed: string
-    winLevel: number
+    /** Only set when the player passes --win-level; otherwise the pack's own rules decide. */
+    winLevel?: number
     players: Array<{ id: string; name: string; kind: 'human' | 'bot' }>
     gameDir: string
   }) => Playable<unknown> & {
@@ -90,7 +91,8 @@ async function main(): Promise<void> {
   const runtime = await loadRuntime(script)
 
   const seed = arg('seed', `live-${Date.now()}`)
-  const winLevel = Number(arg('win-level', '10'))
+  const winLevelArg = arg('win-level', '')
+  const winLevel = winLevelArg === '' ? undefined : Number(winLevelArg)
   const auto = flag('auto')
   const botsFlag = Number(arg('bots', '2'))
   const bounds = pack.manifest.players ?? { min: 2, max: 6 }
@@ -108,7 +110,7 @@ async function main(): Promise<void> {
     })),
   ]
 
-  const game = runtime.createGame({ seed, winLevel, players, gameDir: pack.dir })
+  const game = runtime.createGame({ seed, ...(winLevel !== undefined ? { winLevel } : {}), players, gameDir: pack.dir })
   const bot = new BotController(runtime.botDecide)
   const human = new HumanController({
     render: runtime.renderView,
