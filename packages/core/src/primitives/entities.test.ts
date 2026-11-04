@@ -86,3 +86,28 @@ test('views redact other seats\' per-player spaces and expose entity owners', ()
   assert.equal(view.spaces['deck']?.entities[0]?.revealed, false)
   assert.equal(view.spaces['edge_ab']?.entities[0]?.owner, 'ben')
 })
+
+test('seat records compare like ids; create(n:) makes copies; templates(sel) matches type or tag', () => {
+  const { engine } = start()
+  const run = (src: string) => engine.runEffect(src, 'ann').value
+  assert.equal(run('any(players(), p => eq(p, ben))'), true)
+  assert.equal(run('count(players(), p => ne(p, ann))'), 1)
+
+  const made = run('create(red, pile, n: 3)') as Array<{ id: string; props: Record<string, unknown> }>
+  assert.deepEqual(made.map((e) => e.id), ['red#1', 'red#2', 'red#3'])
+  assert.equal(made[0]?.props['template'], 'red')
+  assert.equal(made[0]?.props['color'], 'red')
+
+  assert.equal(run('count(templates(card))'), 2)
+  assert.equal(run('count(templates(wild))'), 1)
+  assert.equal(run('sum(templates(card), t => t.props.copies)'), 3)
+  assert.equal(run('count(owned_by(ann))'), 0)
+  assert.equal(run('where(marker, ann)'), null)
+})
+
+test('log fills both {} arguments and {path} lookups in one line', () => {
+  const { engine } = start()
+  engine.setBinding('current_player', 'ben')
+  const text = engine.runEffect("log('{} meets {current_player} at {}', ann, pile)", 'ben').value
+  assert.equal(text, 'Ann meets Ben at pile')
+})
