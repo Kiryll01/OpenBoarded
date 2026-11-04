@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import {
   compileCardEffect,
   COMPILED_EFFECT_KEY,
-  COMPILED_BAD_STUFF_KEY,
 } from './compile.js'
 import type { PrimitiveCall, Sequence, Binding } from '../types/concepts.js'
 import { listPrimitives } from '../primitives/registry.js'
 import { createEngine } from '../engine.js'
 import { emptyDefinition } from '../definition.js'
-import { loadGameYamlSync } from '../loader.js'
-
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../')
-const dungeonDir = path.join(repoRoot, 'games', 'dungeon-crawl-like')
 
 // ---------------------------------------------------------------------------
 // compileCardEffect unit tests
@@ -125,40 +118,4 @@ test('apply returns undefined for unknown entity template', () => {
   const result = engine.runEffect('apply(no_such_card)', 'p1')
   assert.ok(!result.pendingDecision)
   assert.equal(result.value, undefined)
-})
-
-// ---------------------------------------------------------------------------
-// Load-time compilation of dungeon-crawl-like templates
-// ---------------------------------------------------------------------------
-
-test('dungeon monster templates have compiled bad_stuff', () => {
-  const { definition } = loadGameYamlSync(dungeonDir)
-  const slime = definition.entityTemplates.find((t) => t.id === 'cave_slime')
-  assert.ok(slime, 'cave_slime template should exist')
-  assert.ok(
-    slime!.props[COMPILED_BAD_STUFF_KEY] !== undefined,
-    'cave_slime should have _compiled_bad_stuff',
-  )
-  const effect = slime!.props[COMPILED_BAD_STUFF_KEY]
-  assert.equal((effect as { kind: string }).kind, 'call')
-  assert.equal((effect as PrimitiveCall).name, 'gain')
-})
-
-test('dungeon curse templates have compiled effect', () => {
-  const { definition } = loadGameYamlSync(dungeonDir)
-  const cursedRust = definition.entityTemplates.find((t) => t.id === 'cursed_rust')
-  assert.ok(cursedRust, 'cursed_rust template should exist')
-  assert.ok(
-    cursedRust!.props[COMPILED_EFFECT_KEY] !== undefined,
-    'cursed_rust should have _compiled_effect',
-  )
-})
-
-test('dungeon dragon bad_stuff compiles to death sequence', () => {
-  const { definition } = loadGameYamlSync(dungeonDir)
-  const dragon = definition.entityTemplates.find((t) => t.id === 'mild_dragon')
-  assert.ok(dragon, 'mild_dragon template should exist')
-  const effect = dragon!.props[COMPILED_BAD_STUFF_KEY]
-  assert.ok(effect !== undefined, 'mild_dragon should have _compiled_bad_stuff')
-  assert.equal((effect as { kind: string }).kind, 'sequence')
 })

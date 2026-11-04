@@ -1,4 +1,10 @@
 {
+  // Tooling config only. Nothing in the repo is type-checked through this
+  // file (packages have their own tsconfigs). It exists so that tsx, ts-node
+  // and editors running from the repo root can resolve the workspace package
+  // names — including pack scripts loaded from the sibling ../games and
+  // ../examples directories, which resolve @boardsmith/core through these
+  // paths at runtime.
   "compilerOptions": {
     "target": "ES2022",
     "module": "Node16",
@@ -16,7 +22,6 @@
       "@boardsmith/cli": ["./packages/cli/src/play.ts"]
     }
   },
-  "include": ["examples/**/*.ts"],
   "ts-node": {
     "esm": true,
     "experimentalSpecifierResolution": "node"

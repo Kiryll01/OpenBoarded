@@ -1,7 +1,7 @@
 # Project Plan
 
-> Status: Pack-shaped. Core loads `pack.yaml`; games live under `games/` (Level 3 scripts until `game.yaml` is interpreted). No genre packages.
-> Last updated: 2026-10-27
+> Status: Pack-shaped. Core loads `pack.yaml`; packs live in the sibling `../boardsmith-packs/games/` directory **outside this repo** (examples in `../boardsmith-packs/examples/`). The **flow interpreter exists** (`FlowGame`): tic-tac-toe and hue-clash run end-to-end from `game.yaml`, and dungeon's turn steps run on it in tests. Windows/deals are not interpreted yet; dungeon's CLI play path is still Level 3 scripts. No genre packages.
+> Last updated: 2026-11-04
 >
 > Survey: five extra packs (tic-tac-toe, hue-clash, court-whisper, rail-links, containment) were playtested to rank core primitives. See [docs/CROSS_GAME_SURVEY.md](./docs/CROSS_GAME_SURVEY.md).
 >
@@ -16,10 +16,10 @@
 | M0: Rage Potion demo on the interpreter | Done (`npm run demo`) |
 | “No code yet” | Stale. Core + dungeon CLI exist |
 | Dungeon-Crawl-like expressed only in YAML | Card YAML is live; **turn/combat rules are TypeScript** in `games/dungeon-crawl-like/scripts/` |
-| Engine runs any game.yaml | `loadGameYaml` understands a thin subset; flow/windows/deals are not interpreted |
+| Engine runs any game.yaml | Flow **is** interpreted now (`FlowGame`: phases → turns → steps, options, subflows, turn order). Windows and deals are not interpreted yet |
 | `packages/` is engine-only | **Done** — only `core` and `cli` |
 
-Next: interpret `game.yaml` (M1) so pack scripts shrink. Start with decks, flow, and queries — those showed up in every survey pack — not with dungeon combat.
+Next: finish M1 — windows and deals in the interpreter, then migrate dungeon's CLI play path off the TypeScript `DungeonGame` so pack scripts shrink to true leftovers.
 
 ---
 

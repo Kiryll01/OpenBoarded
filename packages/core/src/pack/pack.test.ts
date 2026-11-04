@@ -3,7 +3,6 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { loadPack, PackError } from './load.js'
 import { satisfies } from './semver.js'
 
@@ -39,12 +38,4 @@ test('loadPack reads pack.yaml and rejects incompatible engine ranges', () => {
   assert.equal(loaded.manifest.id, 'sample')
   assert.equal(loaded.scriptPaths[0], path.join(dir, 'scripts', 'index.ts'))
   assert.throws(() => loadPack(dir, '0.2.0'), PackError)
-})
-
-test('reference dungeon pack loads against this engine', () => {
-  const here = path.dirname(fileURLToPath(import.meta.url))
-  const packDir = path.resolve(here, '../../../../games/dungeon-crawl-like')
-  const loaded = loadPack(packDir)
-  assert.equal(loaded.manifest.id, 'dungeon-crawl-like')
-  assert.ok(loaded.scriptPaths.length >= 1)
 })

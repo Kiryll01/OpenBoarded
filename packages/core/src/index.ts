@@ -109,6 +109,12 @@ export {
   TableLoadError,
 } from './table/index.js'
 export type { TableSchema, LoadTableOptions } from './table/index.js'
+export {
+  compileCardEffect,
+  COMPILED_EFFECT_KEY,
+  COMPILED_BAD_STUFF_KEY,
+  COMPILED_ON_PLAY_KEY,
+} from './effects/compile.js'
 export { computeStat, getStat, applyEntityModifiers, removeEntityModifiers } from './stats.js'
 export { emptyDefinition } from './definition.js'
 export { SeededRng } from './rng.js'

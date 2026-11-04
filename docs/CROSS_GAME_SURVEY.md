@@ -6,6 +6,8 @@ Names in the packs are invented except Tic-Tac-Toe (generic). No third-party tra
 
 Companion to this file: `npm run survey`.
 
+> **Update (2026-11-04):** since this survey, the `FlowGame` interpreter landed. Tic-tac-toe and hue-clash now run end-to-end from their `game.yaml` (scripts only register `ttt_*` / `hue_*` primitives), and dungeon's turn steps run on it in tests. The "game.yaml is still a spec" notes below describe the survey snapshot; see [ARCHITECTURE.md](./ARCHITECTURE.md#current-vs-target) for current status.
+
 ---
 
 ## Games chosen

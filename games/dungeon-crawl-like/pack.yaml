@@ -1,9 +1,0 @@
-id: dungeon-crawl-like
-name: Dungeon-Crawl-like
-version: 0.1.0
-engine: ">=0.0.1 <0.2.0"
-entry: game.yaml
-players: { min: 3, max: 6 }
-scripts:
-  - scripts/index.ts
-license: MIT

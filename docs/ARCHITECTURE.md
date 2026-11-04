@@ -1,22 +1,20 @@
 # Architecture
 
-How OpenBoarded is supposed to work: a **universal engine** that runs **downloadable game packs**.
+How OpenBoarded works: a **universal engine** that runs **downloadable game packs**.
 
-This document is the current target shape. Recorded decisions live in [DECISIONS.md](../DECISIONS.md). The roadmap lives in [PLAN.md](../PLAN.md). What the repo actually does today is called out in [Current vs target](#current-vs-target).
+This document describes the system **as it is built today**, and marks the parts that are still target shape. Recorded decisions live in [DECISIONS.md](../DECISIONS.md); the roadmap lives in [PLAN.md](../PLAN.md).
 
 ---
 
-## Goal
+## The idea in one paragraph
 
-OpenBoarded is the rules brain for tabletop games. Authors describe a game as a **pack**. Players (or a website, a bot, a Unity client) download that pack and run it on **one engine**. The engine does not grow a new package every time someone adds a genre.
-
-A hosted catalog of packs is in scope as a *distribution* problem. It is not part of the engine. The engine’s job is: load a pack, enforce its rules, emit decisions, apply answers.
+OpenBoarded is the rules brain for tabletop games. An author describes a game as a **pack** — YAML files for rules and data, plus optional TypeScript for the parts YAML cannot say yet. A player (or a website, a bot, a Unity client) loads that pack into **one engine**. The engine never grows a new package when someone invents a new genre; packs carry the genre, the engine carries the vocabulary.
 
 ```
 ┌─────────────┐     ┌──────────────────┐     ┌─────────────────────┐
 │  Pack hub   │────▶│  Game pack       │────▶│  OpenBoarded engine │
-│  (website)  │     │  YAML + optional │     │  parse · check ·    │
-│             │     │  TS plugins      │     │  run · views        │
+│  (website,  │     │  YAML + optional │     │  parse · check ·    │
+│   later)    │     │  TS scripts      │     │  run · views        │
 └─────────────┘     └──────────────────┘     └──────────┬──────────┘
                                                         │
                          terminal · browser · Unity · bot · tests
@@ -24,197 +22,238 @@ A hosted catalog of packs is in scope as a *distribution* problem. It is not par
 
 ---
 
-## What “universal” means
-
-It is not possible to encode every conceivable game in a descriptive language with zero code. That is accepted.
-
-What *is* possible, and what this project commits to:
-
-1. **One runtime** for a large family of tabletop games: cards, boards, dice, hidden information, trading, windows, deals, co-op storytellers.
-2. **One vocabulary** for the parts those games share (entities, spaces, stats, flow, actions, windows, deals, triggers). See [D3](../DECISIONS.md#d3--ten-core-concepts).
-3. **One I/O protocol** so any client can play any pack: decision request in, answer out. See [D6](../DECISIONS.md#d6--decision-requests-the-communication-protocol).
-4. **An escape hatch that stays *in the pack***. When YAML cannot say it cleanly, the pack ships sandboxed TypeScript that registers new primitives. The engine does not absorb that game.
-
-Out of scope for the engine: real-time action games, physics, 3D worlds, “the engine knows Munchkin.” Social rules that cannot be enforced mechanically stay as [OQ4](../PLAN.md#oq4--social-rules-that-cant-be-encoded--after-first-release).
-
-The test of the language is the six benchmark packs (tic-tac-toe through pandemic-like). If a *reusable* mechanic is missing, we add a **primitive**. If a *one-game* quirk is missing, that pack ships a **script**.
-
----
-
 ## Three layers
 
 | Layer | Lives in | Contains | Must not contain |
 |---|---|---|---|
-| **Engine** | `packages/core`, later `packages/runtime` | Interpreter, primitives, events, RNG, views, pack loader, sandbox | Genre rules, card lists, “Warrior”, hex-settler scoring |
-| **Client** | `packages/cli`, future web/Unity adapters | How a human or bot *answers* decisions; ASCII or pixels | Game logic |
-| **Pack** | `games/<id>/`, or an installed archive | Manifest, rules YAML, cards, assets, optional scripts, optional view/bot hints | Forks of the engine |
+| **Engine** | `packages/core` | Interpreter, primitives, events, RNG, views, pack loader, flow runner, sandbox | Genre rules, card lists, "Warrior", dungeon scoring |
+| **Client** | `packages/cli` | How a human or bot *answers* decisions; terminal rendering | Game logic |
+| **Pack** | `../boardsmith-packs/games/<id>/` (sibling of the repo) | Manifest, rules YAML, card data, optional scripts, bot/view hints | Forks of the engine |
 
-Reusable *mechanics* (decks, dice, hex neighbors) are **engine primitives or std modules**, not genre packages. A std module is a named bundle of primitives + schema that many packs import. It is still genre-agnostic: `cards` is allowed, `dungeon-crawl` is not.
+The rule that keeps the architecture honest: **nothing named after a genre belongs under `packages/`.** A reusable *mechanic* (decks, dice, graph connectivity) becomes an engine primitive; a one-game quirk becomes a pack script. See [D25](../DECISIONS.md#d25--engine-vs-game-packs) and [D27](../DECISIONS.md#d27--what-belongs-in-packages).
 
 ---
 
-## Language, then TypeScript
+## Component map (as built)
 
-Authors work at four levels. Later levels include earlier ones.
+### `packages/core` — the engine
 
-| Level | What you write | When |
+| Module | What it does |
+|---|---|
+| `types/` | The **ten core concepts** (Entity, Space, Stat, Rule, Flow, Action, Effect, Window, Deal, Trigger) plus decisions, state, events, diagnostics, winner shapes. Pure type definitions — no logic. See [D3](../DECISIONS.md#d3--ten-core-concepts). |
+| `pack/load.ts` | Reads `pack.yaml`, validates the manifest, checks the declared `engine:` semver range against `ENGINE_VERSION`, resolves entry and script paths. `runPackScripts()` executes pack scripts in a `node:vm` sandbox. |
+| `loader.ts` | Two-stage pipeline for `game.yaml`: **parse** YAML into a `GameDefinition` (spaces, stats, rules, entities, flow, subflows, constraints, triggers, end condition), collecting structured diagnostics; **check** every effect AST against the primitive registry. Throws a `LoadError` with all errors at once. |
+| `parser/` | Text expressions like `draw(2, door_deck)` → `EffectNode` AST, and YAML mappings → AST. |
+| `checker/` | Static validation: unknown primitives, wrong argument types, arity. Attaches suggestions ("did you mean …") to diagnostics. |
+| `primitives/` | The **registry** — the only place real meaning lives ([D4](../DECISIONS.md#d4--the-engine-is-an-interpreter-not-ai)). `builtins.ts` registers ~35 built-ins (`move`, `gain`, `choose`, `modify`, `roll`, `shuffle`, `recycle`, `draw`, `deal`, `reveal`, queries like `count`/`filter`/`sum`/`any`/`all`, board helpers like `winningLines`/`connected`/`longestPath`, …). `flow/primitives.ts` adds flow control (`start`, `end_game`, `skip`, `reverse`, `last_round`). Packs add more via `definePrimitive()`. |
+| `interpreter/` | Tree-walk evaluator. Dispatches each AST node kind to a registered strategy; calls primitives with a `PrimitiveContext` (state access, `emit`, `ask`, `getStat`, seeded RNG, `eval` for lambdas). `signals.ts` defines `PauseError` (needs a decision) and `FizzleSignal` (abort effect quietly). |
+| `engine.ts` | The runtime core. Owns the authoritative `GameState`, runs effects, manages pause/resume via replay, fires triggers, evaluates the end condition, builds per-player views, handles undo checkpoints. |
+| `events/` | Event sourcing ([D8](../DECISIONS.md#d8--event-sourcing)): every state change is an event emitted to the `EventLog`, which applies it to state. Triggers hook the dispatch. |
+| `triggers/` | Registry for reactive rules. `after` triggers run following an event; `instead` triggers replace it. Re-entrancy guard prevents infinite loops. |
+| `stats.ts` | Stats are **computed, never stored**: `base → set → add → multiply → clamp` ([D9](../DECISIONS.md#d9--modifier-layering-order)). Modifier persistence is per-modifier ([D24](../DECISIONS.md#d24--modifier-persistence-is-per-modifier-was-oq10)). |
+| `flow/` | **`FlowGame`** — the YAML flow interpreter. Walks phases → turns → steps, offers step `options` as decisions, runs step `do:` effects, manages subflows, turn order (clockwise / counter-clockwise), skips, reverses, and last-round countdown. `flow/parse.ts` reads the `flow:` and `subflows:` sections of `game.yaml`. |
+| `play/session.ts` | The generic **drive loop**: given any `Playable` and a `Controller` per seat, ask → answer until the game ends. Ships `BotController`, `ScriptController`, and `legalActionBot` (pick first legal option). |
+| `play/generator.ts` | **`GeneratorGame`** — an abstract base class for packs written in TypeScript: the pack's rules are a generator that `yield`s `DecisionRequest`s; the base class handles pause/resume. This is how the survey packs and the dungeon pack run today. |
+| `play/view.ts` | Per-player **redacted views** ([D10](../DECISIONS.md#d10--hidden-information-via-per-player-views)): `public` spaces show full props, `owner` spaces show full props only to the owner, `hidden` spaces show count + type only. |
+| `play/undo.ts` | Opt-in undo ([D18](../DECISIONS.md#d18--undo-is-opt-in-per-action-was-oq3)): an action flagged `undoable` saves a checkpoint before running; `undoLastAction()` restores state and RNG. |
+| `board/` | Spatial helpers: grid (`cellIndex`, `winningLines`, `dropInColumn`) and graph (`adjacency`, `connected`, `longestPath`). Boards are optional ([D22](../DECISIONS.md#d22--board-is-optional-was-oq8)). |
+| `end-condition/` | Evaluates the `end:` section after every completed effect and normalizes the winner shape (player / team / draw / everyone). |
+| `constraints/` | Parses and evaluates constraints — e.g. "deny `gain_level` when the result would be the winning level and the source is not a kill". Disabled options carry a human-readable reason. |
+| `rng.ts` | `SeededRng` — deterministic PRNG with serializable state. Same seed + same answers ⇒ same game. |
+| `sandbox/` | The API surface pack scripts see inside the `node:vm` context: `definePrimitive` and read-only accessors. No `import`, no `require`, no engine internals. |
+
+### `packages/cli` — the terminal client
+
+| File | What it does |
+|---|---|
+| `play.ts` | `npm run play -- <pack-dir>` — loads a pack, creates seats (you + bots clamped to the pack's `players` range), wires controllers, runs `drive()`, prints the winner. `--auto` lets bots play your seat too. |
+| `check.ts` | `npm run check -- <pack-dir>` — validates the manifest and `game.yaml`, prints errors/warnings with file:line and hints. |
+| `sim.ts` | `npm run sim -- <pack-dir> --runs 1000` — batch bot playthroughs; reports completion rate, average decisions, and a winner histogram. |
+| `human.ts` / `menu.ts` | The interactive arrow-key menu. Pure terminal concern — it *answers* decisions, it never decides what is legal. |
+
+### `games/` — the packs (content, not code packages)
+
+Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` directory next to the repo checkout. The separation is physical, not just a policy: the engine repo contains only `packages/` and docs. At runtime, pack scripts resolve `@boardsmith/core` through the `paths` mapping in the repo-root `tsconfig.json` (picked up by `tsx`); at typecheck time, `../boardsmith-packs/games/tsconfig.json` carries its own mapping back into the engine source. Packs have no `node_modules` and no install step.
+
+| Pack | Inspired by | How it runs today |
 |---|---|---|
-| 0 | Wizard output | You want a stub pack |
-| 1 | Numbers and lists in YAML | Hand size, VP to win, deck copies |
-| 2 | Full rules language | Flow, windows, effects, constraints |
-| 3 | Pack-local TypeScript (Lua later) | A primitive the stdlib does not have |
+| `dungeon-crawl-like` | Munchkin-like (invented names) | Reference pack. CLI play uses the TypeScript `DungeonGame` (a `GeneratorGame`); the same rules also exist as `dungeon_*` primitives, and `flow.test.ts` proves `FlowGame` drives the YAML turn loop (prep → kick door → after door → charity). |
+| `tic-tac-toe` | Tic-Tac-Toe | **Runs entirely from `game.yaml`** on `FlowGame`; scripts only register `ttt_*` primitives. |
+| `hue-clash` | Uno-like | Runs from `game.yaml` on `FlowGame` via `scripts/flow.ts` (`hue_*` primitives); the older `GeneratorGame` version is kept for tests. |
+| `court-whisper` | Love Letter-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
+| `rail-links` | Ticket to Ride-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
+| `containment` | Pandemic-like (co-op) | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
+| `settlers-like` | Catan-like | Sketch only (`game.yaml`). |
 
-Level 2 is the default for rules. Level 3 is **first-class for packs**, not a confession of failure. The constraint that *does* remain:
-
-- **Engine and std modules** must stay expressible at Level 2, or they must become new shared primitives.
-- **A pack** may use Level 3 without that being a reason to add `packages/<that-game>`.
-
-Scripts register primitives into the same registry YAML already calls. YAML never cares which language implemented `longestPath`.
-
-```
-pack/
-  pack.yaml          # id, engine range, entry
-  game.yaml          # flow, spaces, stats, windows, deals
-  cards/*.yaml       # data
-  scripts/*.ts       # optional: definePrimitive(...)
-```
-
-At load time the engine: reads the manifest → checks engine compatibility → loads scripts in a sandbox → parses YAML → type-checks every effect against the *combined* primitive registry → runs.
+`examples/` — inside the same sibling `boardsmith-packs/` directory, outside the repo — holds the M0 Rage Potion demo (`npm run demo`), the dungeon playthrough script, and the cross-game survey harness (`npm run survey`, see [CROSS_GAME_SURVEY.md](./CROSS_GAME_SURVEY.md)).
 
 ---
 
-## Pack format
+## How a game runs, end to end
 
-A pack is a directory (in git) or an archive (for download). Minimum files:
+```
+pack.yaml ──▶ 1. PACK LOAD ──▶ manifest OK? engine range OK?
+game.yaml ──▶ 2. PARSE + CHECK ──▶ GameDefinition (validated ASTs)
+cards/*.yaml ──▶ entity templates (tables)
+scripts/*.ts ──▶ register pack primitives (Level 3, sandboxed)
+                     │
+                     ▼
+              3. CREATE SESSION
+        FlowGame (YAML flow)  or  GeneratorGame (TS rules)
+                     │
+                     ▼
+              4. DRIVE LOOP ◀────────────────┐
+        start() → pendingDecision?            │
+             │ yes                            │
+             ▼                                │
+        controller.decide(view, request)      │
+             │                                │
+             ▼                                │
+        submit(answer) ──▶ run effects ───────┘
+             │                    (pauses again if it needs another answer)
+             ▼
+        5. END CHECK → winner / draw / shared win
+```
+
+1. **Pack load** (`pack/load.ts`): read the manifest, refuse the pack if its `engine:` range does not include this engine's version. This is what will make a public catalog safe.
+2. **Parse + check** (`loader.ts`): turn `game.yaml` into a `GameDefinition`. Every effect string is parsed into an AST and statically checked against the primitive registry — a typo like `drwa(2, deck)` fails at load time with a suggestion, not mid-game.
+3. **Session creation**: the pack (or the CLI) builds a `Playable`. Two flavors exist:
+   - **`FlowGame`** — the engine interprets the `flow:` section directly. This is the target shape.
+   - **`GeneratorGame`** — the pack's TypeScript rules yield decisions. This is the bridge that keeps packs playable while the YAML interpreter catches up.
+4. **Drive loop** (`play/session.ts`): while there is a pending decision, find the controller for that seat, hand it the player's redacted view plus the request, and submit the answer back. Human, bot, and test controllers are interchangeable — the engine cannot tell the difference.
+5. **Effect execution**: submitting an answer resumes the paused effect (see the next section). When an effect completes, the engine commits the answers to the decision log and evaluates the end condition.
+
+---
+
+## The decision protocol
+
+The engine never calls `prompt()` and never waits on I/O. When rules need input, they produce a **`DecisionRequest`** — a typed, serializable question:
+
+```
+{ id: "d3", player: "you", kind: "chooseOne",
+  prompt: "You: plays_or_draws",
+  options: [ { value: ..., label: "Play red 4" },
+             { value: ..., label: "Draw a card", disabled: true, reason: "..." } ] }
+```
+
+The client answers with a **`DecisionAnswer`** `{ id, player, value }`. That pair is the *entire* contract between engine and client ([D6](../DECISIONS.md#d6--decision-requests-the-communication-protocol)). A terminal menu, a web UI, a Unity scene, and a bot all implement the same one method: `decide(view, request) → value`.
+
+Because disabled options carry reasons, clients can *show* why something is illegal instead of just hiding it.
+
+---
+
+## Pause / resume via replay
+
+The most unusual mechanism in the engine ([D7](../DECISIONS.md#d7--pause--resume-via-replay)).
+
+**Problem.** An effect like `bind: card, from: "choose(hand)", then: "ttt_place_mark(cell)"` needs to stop in the middle, ask a question, and continue later. JavaScript cannot serialize a suspended call stack.
+
+**Solution.** Don't suspend — **replay**.
+
+1. Before running an effect, the engine snapshots the full state and the RNG position.
+2. It runs the AST. When a primitive calls `ctx.ask()`, the interpreter throws a `PauseError` carrying the `DecisionRequest`.
+3. The engine restores the snapshot (state changes from the partial run are discarded) and returns the request to the host.
+4. When the answer arrives, the engine restores the snapshot *again* and re-runs the **same AST from the top** — but this time the recorded answers are fed back: the first `ask()` returns answer #1 immediately, the second `ask()` returns answer #2, and so on, until the effect reaches an `ask()` with no recorded answer (pause again) or completes.
+
+Consequences that fall out for free:
+
+- **Determinism**: the same seed plus the same decision log always replays the same game.
+- **No half-applied state**: a paused effect leaves zero residue; either the whole effect applies or none of it does.
+- **Testability**: a playthrough test is just a seed and a list of answers.
+
+The cost is that primitives must be pure with respect to outside I/O — they may only touch state through the context they are given. The `FizzleSignal` covers the "abort cleanly" case (e.g. `choose` with no options).
+
+---
+
+## Events, triggers, and hidden information
+
+- **Event sourcing** ([D8](../DECISIONS.md#d8--event-sourcing)): primitives never mutate state directly; they `emit` events (`entity_created`, `entity_moved`, `stat_modified`, `game_ended`, `custom:*`, …). The `EventLog` applies each event to state and appends it to the log. The log *is* the history — it feeds views, replays, and the decision log.
+- **Triggers**: a trigger listens for an event (`on`), optionally guarded by `when`. Mode `after` runs its effect following the event; mode `instead` *replaces* the event's application (e.g. a reroll). A firing-guard set prevents a trigger from re-triggering itself infinitely. Triggers attached to entities stop firing when the entity is in a discard space.
+- **Views** ([D10](../DECISIONS.md#d10--hidden-information-via-per-player-views)): `buildPlayerView` redacts the authoritative state per seat using each space's declared `visibility` (`public` / `owner` / `hidden`). Cheating by reading state is impossible for a client that only ever receives its view.
+- **Stats** ([D9](../DECISIONS.md#d9--modifier-layering-order)): never stored, always computed: base → set → add → multiply → clamp. A modifier knows its source entity, its layer, and its own persistence rule — so "this bonus lasts while the race card is in play" and "this bonus is permanent" coexist without special cases.
+- **Determinism**: all randomness flows through `SeededRng` (never `Math.random()`), whose state is part of every snapshot. Seed + decision log = exact replay, including shuffles and dice.
+
+---
+
+## The primitive registry: where meaning lives
+
+The engine is an interpreter with no opinions about games ([D4](../DECISIONS.md#d4--the-engine-is-an-interpreter-not-ai)). Every verb the YAML can use — `move`, `draw`, `choose`, `roll`, `gain`, `filter`, `longestPath` — is a registered primitive with:
+
+- a **parameter schema** (used by the checker at load time), and
+- a **`run(ctx, args)`** function (called by the interpreter at runtime).
+
+Level-3 pack scripts call the same `definePrimitive()` the built-ins use. YAML cannot tell whether `longestPath` came from the engine or from a pack script — which is exactly the point: packs extend the vocabulary without forking the engine, and anything reusable can later be promoted from a pack script into the engine unchanged.
+
+---
+
+## Pack format and the four author levels
+
+A pack is a directory (in git) or, later, a downloadable archive:
+
+```
+my-pack/
+  pack.yaml        # id, version, engine range, entry, players, scripts
+  game.yaml        # spaces, stats, rules, entities, flow, windows, deals, end
+  cards/*.yaml     # data tables (rows → entity templates)
+  scripts/*.ts     # optional Level-3: definePrimitive(...) + CLI hooks
+```
 
 ```yaml
 # pack.yaml
 id: dungeon-crawl-like
 name: Dungeon-Crawl-like
 version: 0.1.0
-engine: ">=0.0.1 <0.2.0"    # semver range of OpenBoarded
+engine: ">=0.0.1 <0.2.0"     # refused outside this range
 entry: game.yaml
 players: { min: 3, max: 6 }
-scripts: []                   # e.g. [scripts/combat-ties.ts]
+scripts: [scripts/index.ts]
 license: MIT
 ```
 
-The engine loads **only** what the manifest lists. Packs cannot import other packs’ TypeScript at runtime in v1 (composition is YAML `uses:` of std modules, not nested npm games).
+Authors work at four levels ([D2](../DECISIONS.md#d2--four-levels-of-customization)); later levels include earlier ones:
 
-**Compatibility:** a pack declares the engine versions it runs on. The runtime refuses to start if it is outside that range. That is what makes a public catalog safe.
+| Level | What you write | Example |
+|---|---|---|
+| 0 — Wizard | `openboarded new` stub (planned) | — |
+| 1 — Parameters | numbers and lists in YAML | hand limit, copies per card, VP to win |
+| 2 — Rules language | flow, options, effects, constraints, triggers | tic-tac-toe's `game.yaml` |
+| 3 — Pack scripts | sandboxed TypeScript registering primitives | `dungeon_*`, `hue_*`, `ttt_*` |
 
-**Integrity (for downloaded packs):** checksum in the catalog entry; optional signature later. Not required for in-repo reference packs.
-
-**View hints** (optional): ASCII labels, board layout, card summaries. The engine can play a pack with zero view hints; the CLI then shows ids and legal-action labels only.
-
-**Bot hints** (optional): scoring weights on action labels. Default bot is still “pick a legal action.” Packs that want smarter bots ship hints; they do not ship a private engine.
-
----
-
-## Distribution
-
-The product story is: a website lists packs; a user downloads one; the engine runs it.
-
-That splits into three products:
-
-1. **Engine** (this repo) — library + CLI: `check`, `play`, `sim`, later `install`.
-2. **Reference packs** — `games/` in this repo, also publishable as archives.
-3. **Catalog** — a site or API: pack id, version, engine range, download URL, checksum. It is a client of the engine, not a package inside it.
-
-CLI shape:
-
-```bash
-openboarded play ./games/dungeon-crawl-like
-openboarded play dungeon-crawl-like@0.1.0      # from a configured catalog
-openboarded install dungeon-crawl-like
-openboarded check ./games/dungeon-crawl-like
-```
-
-Until a catalog exists, `play <path>` is enough. Do not wait on a website to get the pack layout right.
-
----
-
-## Target repository layout
-
-```
-packages/
-  core/          # interpreter, primitives, events, RNG, views, pack loader
-  runtime/       # optional later: drive loop, controllers, sandbox host
-  cli/           # check / play / sim / install — no game rules
-  std/           # optional later: cards, dice, hex as importable modules
-                 # (still not games)
-games/
-  dungeon-crawl-like/    # a pack
-  settlers-like/         # a pack
-  tic-tac-toe/           # a pack
-examples/                # tiny packs or engine demos (rage potion)
-docs/
-```
-
-`packages/` is the engine. `games/` is content. Nothing named after a genre belongs under `packages/`.
-
-npm workspaces stay `packages/*` only. Packs are data (plus optional scripts the loader compiles). They are not workspace packages.
+Level 3 is **first-class**, not a failure state. The constraints are: engine and future std modules must stay at Level 2, and a pack using Level 3 is never a reason to add `packages/<that-game>`.
 
 ---
 
 ## Current vs target
 
-Phases A–C are done. The engine loads packs; dungeon rules live under `games/`. `game.yaml` is still a sketch — Phase D is next.
-
-| Now | Still to do (Phase D+) |
+| Area | Status |
 |---|---|
-| `games/dungeon-crawl-like/` is a pack (`pack.yaml` + cards + `scripts/`) | Interpret `game.yaml` so scripts shrink |
-| CLI: `npm run play -- ./games/dungeon-crawl-like` | Catalog / `openboarded install` |
-| `packages/` is `core` + `cli` only | Optional `std` mechanic modules |
-| Drive loop and pack loader live in core; TTY menu in CLI | Flow, windows, and deals in the interpreter |
+| Pack loading + engine-range check | **Done** (`loadPack`, semver) |
+| `game.yaml` parse + check with diagnostics | **Done** (`loadGameYaml`, `check` CLI) |
+| Decision protocol + drive loop + replay pause/resume | **Done** (all packs speak it) |
+| Event log, triggers (`after`/`instead`), layered stats | **Done** |
+| Per-player redacted views | **Done** |
+| Seeded RNG + replay determinism | **Done** |
+| Opt-in undo | **Done** |
+| Constraints (e.g. kill-only win level) | **Done** |
+| Flow interpreter (phases → turns → steps, options, subflows, turn order, skip/reverse/last-round) | **Done** — tic-tac-toe runs fully on it; hue-clash runs on it; dungeon's four turn steps run on it in tests |
+| Dungeon CLI play path | Still the TypeScript `DungeonGame` (`GeneratorGame`); migration to YAML flow is Phase D |
+| Windows (MTG-style stack) and deals in the interpreter | Specified in dungeon's `game.yaml`; **not yet executed** by the engine (dungeon implements them in TS) |
+| Sandboxed script execution (`node:vm`) | Implemented in `runPackScripts`; the CLI currently imports pack entry scripts directly |
+| `check` / `play` / `sim` CLI | **Done** |
+| Catalog, `openboarded install`, checksums | Not started (Phase E) |
+| `openboarded new` / `explain`, JSON Schema, Lua Level-3 | Not started (M3) |
 
 ---
 
 ## How to change the current structure
 
-Do this in order. Do not add another `packages/<genre>`.
+The phased plan (details in [PLAN.md](../PLAN.md)):
 
-### Phase A — Freeze the leak (docs + policy)
-
-**Done.** New games are packs. No new workspace package for a genre.
-
-### Phase B — Extract what is actually generic
-
-**Done.** Moved out of the old `packages/dungeon` into engine/client:
-
-| File today | Destination | Why |
-|---|---|---|
-| `menu.ts` | `packages/cli` | Arrow / clipboard picker is a terminal concern |
-| `run.ts` (`drive`, `Controller`) | `packages/core` or `packages/runtime` | Any pack needs “ask controllers until done” |
-| Decision + view types already in core | stay | Protocol is already universal |
-| `catalog.ts` YAML list loader | `packages/core` (generic table loader) | Cards are data |
-| `render.ts` | pack `ui/` or a generic “print view fields” CLI | Labels are pack-specific; layout is not |
-
-Keep using the same `DecisionRequest` / `DecisionAnswer` types. The prototype already got this part right.
-
-### Phase C — Turn dungeon into a pack that still runs
-
-**Done.** `games/dungeon-crawl-like/pack.yaml` + `scripts/` is the runtime. `@boardsmith/dungeon` is gone. CLI: `npm run play -- ./games/dungeon-crawl-like`.
-
-The *location* is correct even if most rules are still TypeScript. The engine loads a pack; it does not vendor a genre.
-
-### Phase D — Replace scripts with YAML as primitives land
-
-`games/dungeon-crawl-like/game.yaml` already describes flow, combat subflow, interference window, help deals, charity, and the kill-only win constraint. The work is to make the interpreter run that file:
-
-- Flow / turn / step
-- Windows (all-pass, pass reset) — dungeon already implements this by hand in `interference()`
-- Deals with delayed settlement
-- Constraints (`gain_level` blocked unless `source == kill`)
-- Stat extras on race/class cards (`hand_limit_6`, `wizard_bolt`, …)
-
-Each time a hand-written function in the pack scripts becomes a primitive plus YAML, delete the function. Level 3 remains only for leftovers.
-
-Settlers-like follows the same path: pack first, scripts if needed, YAML as the interpreter catches up. It must never appear as `packages/settlers`.
-
-### Phase E — Catalog (after packs install from a path)
-
-`openboarded install`, checksums, a static index the website can host. Not a blocker for Phases A–D.
+- **Phase A — Freeze the leak.** Done. New games are packs; no new genre packages.
+- **Phase B — Extract what is generic.** Done. Drive loop, controllers, menu, table loader live in engine/CLI.
+- **Phase C — Turn dungeon into a pack that still runs.** Done. `@boardsmith/dungeon` is gone; `boardsmith-packs/games/dungeon-crawl-like` (outside the repo) is a pack.
+- **Phase D — Replace scripts with YAML as primitives land.** In progress. The flow interpreter exists and already runs two packs end-to-end; each remaining hand-written rule (windows, deals, combat resolution) is a backlog item to lift into primitives, then delete from the pack scripts.
+- **Phase E — Catalog.** After packs install from a path. A website is a *client* of the pack format, not part of the engine.
 
 ---
 
@@ -222,36 +261,36 @@ Settlers-like follows the same path: pack first, scripts if needed, YAML as the 
 
 Functional:
 
-1. Load a pack from a directory by `pack.yaml`.
-2. Refuse packs that declare an incompatible `engine` range.
-3. Parse and type-check `game.yaml` (and listed card files) before run.
-4. Execute until a decision, emit a typed request, resume on an answer (replay, [D7](../DECISIONS.md#d7--pause--resume-via-replay)).
-5. Give each seat a redacted view ([D10](../DECISIONS.md#d10--hidden-information-via-per-player-views)).
-6. Run with a human controller, a legal-action bot, or a scripted test controller — same pack.
-7. Load optional pack scripts into a sandbox; they may only `definePrimitive` and read documented engine APIs.
-8. Recycle / shuffle using `SeededRng` so a seed plus a decision log replays.
+1. Load a pack from a directory by `pack.yaml`. ✅
+2. Refuse packs that declare an incompatible `engine` range. ✅
+3. Parse and type-check `game.yaml` (and listed card files) before run. ✅
+4. Execute until a decision, emit a typed request, resume on an answer (replay). ✅
+5. Give each seat a redacted view. ✅
+6. Run with a human controller, a legal-action bot, or a scripted test controller — same pack. ✅
+7. Load optional pack scripts into a sandbox; they may only `definePrimitive` and read documented engine APIs. ✅ (implemented; CLI adoption pending)
+8. Recycle / shuffle using `SeededRng` so a seed plus a decision log replays. ✅
 
 Non-functional:
 
-9. A second pack must not require a new `packages/` entry.
-10. Engine releases are semver; packs depend on a range, not a git sha.
-11. Reference packs use invented names and wording (IP).
+9. A second pack must not require a new `packages/` entry. ✅ (six packs, still only `core` + `cli`)
+10. Engine releases are semver; packs depend on a range, not a git sha. ✅
+11. Reference packs use invented names and wording (IP). ✅
 
 Explicitly not required of the engine:
 
 - Hosting the website
 - Rendering art
-- Knowing what a “dungeon” is
+- Knowing what a "dungeon" is
 - Shipping network play in the first pack-format release (transport is a client)
 
 ---
 
 ## Why the ten concepts still matter
 
-The pack language is not “write a unique DSL per genre.” It is these ten ideas, reused:
+The pack language is not "write a unique DSL per genre." It is ten ideas, reused:
 
 - A Warrior class and a Catan harbor are both an **entity that overrides a named rule**.
 - Munchkin help-for-treasure and Catan trades are both a **deal** (different settlement timing).
-- Combat interference and “responses before a move resolves” are both a **window** on a stack.
+- Combat interference and "responses before a move resolves" are both a **window** on a stack.
 
 That is the unification. Genre packages duplicate it. Packs compose it.
