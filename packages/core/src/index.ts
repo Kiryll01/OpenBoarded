@@ -32,6 +32,9 @@ export type {
   BoardNode,
   BoardEdge,
   Storyteller,
+  StorytellerFlow,
+  StorytellerPolicy,
+  BotInfo,
 } from './types/concepts.js'
 
 export type {
@@ -177,6 +180,11 @@ export {
 export type { PushWindowParams } from './windows/index.js'
 
 export { buildPlayerView } from './play/view.js'
+
+export { StorytellerRunner, parseStorytellerSection } from './storyteller/index.js'
+
+export { weightedBot, pickWeighted, optionWeight, buildBotView } from './bot/index.js'
+export type { WeightedBotOptions, BotView } from './bot/index.js'
 
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
 export { adjacency, connected, longestPath } from './board/graph.js'

@@ -180,8 +180,21 @@ export function evaluateCandidateActions(
 }
 
 /** Map candidate results to DecisionOption list (disabled + reason preserved). */
-export function toDecisionOptions(results: CandidateActionResult[]): DecisionOption[] {
-  return results.map((r) => option(r.action.id, r.action.id, r.disabled, r.reason))
+export function toDecisionOptions(
+  results: CandidateActionResult[],
+  /** Evaluates an action's `bot.weight` expression (D20); omitted = no hints. */
+  evalWeight?: (expr: Expression) => unknown,
+): DecisionOption[] {
+  return results.map((r) => {
+    const weight = evalWeight && r.action.bot ? toWeight(evalWeight(r.action.bot.weight)) : undefined
+    return option(r.action.id, r.action.id, r.disabled, r.reason, weight)
+  })
+}
+
+/** Weights are finite and non-negative; anything else means "no hint". */
+function toWeight(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : typeof value === 'boolean' ? Number(value) : NaN
+  return Number.isFinite(n) ? Math.max(0, n) : undefined
 }
 
 /**

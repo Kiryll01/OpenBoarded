@@ -70,8 +70,8 @@ Interpreter: parse, check, `move` / `gain` / `choose` / `modify` / `roll` / `fiz
 **Goal:** The remaining benchmark **packs** run. Prefer Level 2; pack scripts only for non-reusable leftovers. Pull reusable leftovers up into primitives.
 
 - [x] Board topologies: hex, grid, graph; optional `vector_tree`; games with no board (D22)
-- [ ] Storyteller actor (D23)
-- [ ] Optional richer bot view (D20)
+- [x] Storyteller actor (D23)
+- [x] Optional richer bot view + `bot.weight` hints (D20)
 
 Packs: Ticket to Ride-like, Settlers-like, Dominion-like, Pandemic-like.
 

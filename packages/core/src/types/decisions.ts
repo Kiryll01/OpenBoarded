@@ -39,6 +39,8 @@ export interface DecisionOption {
   label: string         // display string for terminals / web UI
   disabled?: boolean    // shown but not selectable (for "why can't I" UX)
   reason?: string       // explanation when disabled
+  /** Pack-declared bot hint (D20): relative likelihood. Absent = no hint. */
+  weight?: number
 }
 
 // ---------------------------------------------------------------------------

@@ -168,6 +168,23 @@ export interface Action {
   constraints: import('../constraints/types.js').ActionConstraint[]
   // Opt-in undo (DECISIONS.md D18). Default false: the action cannot be undone.
   undoable?: boolean
+  /**
+   * Optional hints for the default bot (DECISIONS.md D20). `weight` is an
+   * expression (a literal number, or a formula over bindings such as
+   * `current_player`) evaluated when the option is offered; higher = likelier.
+   */
+  bot?: { weight: Expression }
+}
+
+/**
+ * Pack-declared extras for a bot's richer view (DECISIONS.md D20).
+ * Absent = a bot sees exactly what its player sees, plus the legal-action list.
+ */
+export interface BotInfo {
+  /** Extra named values, evaluated per bot with `current_player` = its seat. */
+  fields: Record<string, Expression>
+  /** Opt-in: the bot's spaces are unredacted (hidden info visible). Default false. */
+  revealHidden: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -355,12 +372,44 @@ export interface Board {
 
 export interface Storyteller {
   id: string
+  /** Display name for logs. Defaults to `id`. */
+  name?: string
+  /**
+   * How the storyteller answers decisions its own effects raise (`choose`, …).
+   * It is never seated, so it never waits on a human or a bot.
+   */
+  policy: StorytellerPolicy
   // Trigger flows this actor runs. `npc` is an accepted alias in YAML.
   flows: StorytellerFlow[]
 }
 
+export type StorytellerPolicy =
+  | { kind: 'random' }
+  | {
+      kind: 'scripted'
+      /** Answers consumed in order (option value or label, or a raw value). */
+      script: unknown[]
+      /** What to do once the script runs out. */
+      fallback: 'first' | 'random'
+    }
+
 export interface StorytellerFlow {
-  on: string                  // event name
-  chance: number              // 0–100, or a weighted table in YAML
+  /**
+   * Event or flow boundary to listen for: `round_started`, `round_ended`,
+   * `turn_started`, `turn_ended`, `phase_started` (aliases: `round_start`,
+   * `player_turn_end`, …), or any engine event / `custom:` event name.
+   */
+  on: string
+  chance: number              // 0–100
+  /** Extra gate, evaluated with the storyteller as actor. */
+  when: Expression | null
+  /** Run when the flow fires. Null when `table` is used instead. */
+  do: Effect | null
+  /** Weighted alternatives: one entry is picked per firing. */
+  table?: StorytellerTableEntry[]
+}
+
+export interface StorytellerTableEntry {
+  weight: number
   do: Effect
 }

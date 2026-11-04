@@ -12,7 +12,7 @@ import {
   BotController,
   driveSync,
   formatWinner,
-  legalActionBot,
+  weightedBot,
   loadPack,
   type Controller,
   type DecisionRequest,
@@ -80,8 +80,6 @@ async function main(): Promise<void> {
 
   const runs = Math.max(1, Number(arg('runs', '1000')))
   const baseSeed = arg('seed', 'sim')
-  const decide = script.botDecide ?? legalActionBot
-  const bot = new BotController(decide)
 
   const bounds = pack.manifest.players ?? { min: 2, max: 2 }
   const playerCount = bounds.min
@@ -106,6 +104,8 @@ async function main(): Promise<void> {
       const game = script.createGame({ seed, players, gameDir: pack.dir })
       const ids = game.state.players.map((p) => p.id)
       const controllers: Record<string, Controller> = {}
+      // Pack bot if it ships one; otherwise legal actions biased by YAML `bot.weight` hints (D20).
+      const bot = new BotController(script.botDecide ?? weightedBot({ seed }))
       for (const id of ids) controllers[id] = bot
 
       const result = driveSync(game, controllers, {
