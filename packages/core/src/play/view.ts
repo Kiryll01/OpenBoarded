@@ -1,5 +1,6 @@
 import type { GameDefinition, GameState, PlayerView, SpaceView } from '../types/state.js'
 import { computeStat } from '../stats.js'
+import { resolveSpaceDef } from '../primitives/seat-spaces.js'
 
 /**
  * Builds a per-player redacted view from space visibility declarations.
@@ -17,12 +18,13 @@ export function buildPlayerView(
   const spaces: Record<string, SpaceView> = {}
 
   for (const [id, spaceState] of state.spaces) {
-    const spaceDef = def.spaceDefinitions.find((s) => s.id === id)
-    const visibility = spaceDef?.visibility ?? 'public'
+    // `hand:you` resolves to the per-player `hand` declaration owned by `you`.
+    const resolved = resolveSpaceDef(def.spaceDefinitions, id)
+    const visibility = resolved?.def.visibility ?? 'public'
     const hidden =
       opts.revealAll !== true &&
       (visibility === 'hidden' ||
-        (visibility === 'owner' && spaceDef?.owner !== playerId))
+        (visibility === 'owner' && resolved?.owner !== playerId))
 
     spaces[id] = {
       id,
@@ -30,13 +32,14 @@ export function buildPlayerView(
       entities: spaceState.entities.map((eid) => {
         const entity = state.entities.get(eid)
         if (!entity) {
-          return { id: eid, revealed: false, props: {}, type: 'unknown' }
+          return { id: eid, revealed: false, props: {}, type: 'unknown', owner: null }
         }
         return {
           id: eid,
           revealed: !hidden,
           props: hidden ? {} : { ...entity.props },
           type: entity.type,
+          owner: entity.owner,
         }
       }),
     }

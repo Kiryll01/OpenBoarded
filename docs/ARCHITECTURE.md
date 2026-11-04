@@ -85,7 +85,7 @@ Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` d
 | `tic-tac-toe` | Tic-Tac-Toe | **Runs entirely from `game.yaml`** on `FlowGame`; scripts only register `ttt_*` primitives. |
 | `hue-clash` | Uno-like | Runs from `game.yaml` on `FlowGame` via `scripts/flow.ts` (`hue_*` primitives); the older `GeneratorGame` version is kept for tests. |
 | `court-whisper` | Love Letter-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
-| `rail-links` | Ticket to Ride-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
+| `rail-links` | Ticket to Ride-like | Flow interpreter, all rules in `game.yaml` (graph board, `pay`, `connected`, `last_round`, triggers); `scripts/` is a CLI shim only. |
 | `containment` | Pandemic-like (co-op) | **Runs from `game.yaml`** on `FlowGame`: `mode: cooperative`, graph board (cities and edges are YAML), `repeat:` action step, `pay` cure gated by `when`, `give` share, chained outbreak triggers, `win_when`/`lose_when` ending in a shared win/loss. Scripts only load the pack, render the view and carry the bot's walking heuristic. |
 | `settlers-like` | Catan-like | Sketch only (`game.yaml`). |
 

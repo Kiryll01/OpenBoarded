@@ -136,3 +136,42 @@ test('pay wilds-only group when no typed cards exist', () => {
   )
   assert.ok(state.spaces.get('hand')?.entities.length === 0)
 })
+
+test('pay only: restricts payment to one value; wilds still help', () => {
+  const engine = createEngine(
+    emptyDefinition({
+      spaceDefinitions: [space('hand', 'hand'), space('discard', 'pile')],
+    }),
+  )
+  engine.startGame([{ id: 'p1', name: 'You' }], 'pay-only')
+  engine.addEntity(card('r1', 'hand', 'red'))
+  engine.addEntity(card('r2', 'hand', 'red'))
+  engine.addEntity(card('b1', 'hand', 'blue'))
+  engine.addEntity(card('w1', 'hand', 'wild', ['wild']))
+
+  const run = (src: string) => engine.runEffect(src, 'p1').value
+  assert.equal(run("can_pay(2, hand, 'color', wilds: 'wild', only: 'red')"), true)
+  assert.equal(run("can_pay(3, hand, 'color', wilds: 'wild', only: 'red')"), true, 'two reds + the wild')
+  assert.equal(run("can_pay(3, hand, 'color', wilds: 'wild', only: 'blue')"), false, 'one blue + one wild is short')
+  assert.equal(run("can_pay(2, hand, 'color', wilds: 'wild', only: 'green')"), false, 'no green at all')
+  assert.equal(run("can_pay(2, hand, 'color', wilds: 'wild', only: false)"), true, 'falsy only means any single color')
+
+  // Paying blue (1 blue + wild) leaves the reds alone.
+  engine.runEffect("pay(2, hand, 'color', wilds: 'wild', to: discard, only: 'blue')", 'p1')
+  const state = engine.getState()
+  assert.deepEqual(state.spaces.get('discard')?.entities.sort(), ['b1', 'w1'])
+  assert.deepEqual(state.spaces.get('hand')?.entities.sort(), ['r1', 'r2'])
+})
+
+test('pay clears the payer as owner of the spent cards', () => {
+  const engine = createEngine(
+    emptyDefinition({
+      spaceDefinitions: [space('hand', 'hand', { per: 'player', visibility: 'owner' }), space('discard', 'pile')],
+    }),
+  )
+  engine.startGame([{ id: 'p1', name: 'You' }], 'pay-owner')
+  engine.addEntity({ ...card('r1', 'hand:p1', 'red'), owner: 'p1' })
+  engine.addEntity({ ...card('r2', 'hand:p1', 'red'), owner: 'p1' })
+  engine.runEffect("pay(2, 'hand:p1', 'color', to: discard)", 'p1')
+  assert.equal(engine.getState().entities.get('r1')?.owner, null)
+})

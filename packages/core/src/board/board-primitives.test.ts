@@ -104,3 +104,25 @@ test('dropInColumn is callable from YAML expressions', () => {
   engine.setBinding('gravity', cells)
   assert.equal(engine.runEffect('dropInColumn(gravity, 2, 3, 0)', 'p1').value, 2)
 })
+
+test('edgeProp reads author data on graph edges (null when absent)', () => {
+  const engine = createSandbox({
+    id: 'edge-props',
+    name: 'Edge props',
+    seed: 'e',
+    players: [{ id: 'p1', name: 'Ada' }],
+    board: {
+      kind: 'graph',
+      nodes: [{ id: 'A' }, { id: 'B' }, { id: 'C' }],
+      edges: [
+        { id: 'ab', a: 'A', b: 'B', props: { color: 'blue', length: 2 } },
+        { a: 'B', b: 'C' },
+      ],
+    },
+  })
+  assert.equal(engine.runEffect('edgeProp(ab, color)', 'p1').value, 'blue')
+  assert.equal(engine.runEffect('edgeProp(ab, length)', 'p1').value, 2)
+  assert.equal(engine.runEffect('edgeProp(ab, points)', 'p1').value, null)
+  assert.equal(engine.runEffect('edgeProp("B-C", color)', 'p1').value, null)
+  assert.throws(() => engine.runEffect('edgeProp("nope", color)', 'p1'), /Unknown board edge/)
+})

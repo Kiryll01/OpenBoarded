@@ -344,7 +344,7 @@ test('prop reads entity props, board node data and a fallback', () => {
   assert.equal(run(engine, 'prop(c1, missing, 0)'), 0)
 })
 
-test('populate spawns table rows, copies and owners; log adds a game-log line', () => {
+test('populate_into spawns table rows, copies and owners; log adds a game-log line', () => {
   const definition = load(KIT)
   definition.entityTemplates.push(
     { id: 'red_token', type: 'token', tags: ['t'], copies: 2, props: { color: 'red' } },
@@ -353,14 +353,14 @@ test('populate spawns table rows, copies and owners; log adds a game-log line', 
   )
   const engine = createEngine(definition)
   engine.startGame(SEATS.map((s) => ({ id: s.id, name: s.name })), 'pop')
-  assert.equal(run(engine, 'populate(bag, token)'), 3)
+  assert.equal(run(engine, 'populate_into(bag, token)'), 3)
   assert.deepEqual(engine.getState().spaces.get('bag')?.entities, ['red_token#1', 'red_token#2', 'blue_token'])
   assert.equal(engine.getState().entities.get('red_token#1')?.props['color'], 'red')
-  run(engine, 'populate(x, tile, owner: b)')
+  run(engine, 'populate_into(x, tile, owner: b)')
   const owned = engine.getState().entities.get('tile:b')
   assert.equal(owned?.space, 'x')
   assert.equal(owned?.owner, 'b')
-  assert.throws(() => engine.runEffect('populate(bag, nothing)', 'a'), /unknown entity type/)
+  assert.throws(() => engine.runEffect('populate_into(bag, nothing)', 'a'), /unknown entity type/)
 
   const result = engine.runEffect("log('{} meets {} at {}', a, b, x)", 'a')
   assert.equal(result.value, 'a meets b at x')

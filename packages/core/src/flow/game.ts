@@ -23,7 +23,6 @@ import type { ActiveWindow, GameDefinition, PlayerView } from '../types/state.js
 import { evalEffect } from '../interpreter/eval.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
-import { parseExpression } from '../parser/index.js'
 import { StorytellerRunner, type FlowBoundary } from '../storyteller/runner.js'
 import { buildBotView, type BotView } from '../bot/view.js'
 
@@ -534,7 +533,12 @@ export class FlowGame implements Playable<PlayerView> {
     const remaining = this.engine.getState().flowState.remainingTurns
     if (remaining !== undefined && remaining <= 0) {
       this.note('Last-round countdown finished')
-      this.runEffect(parseExpression('end_game(null)'))
+      // Final scoring hooks listen for `custom:last_round_over`; then the game's
+      // `end.winner` (if it declares one) names the winner.
+      this.logEngineEvents(this.engine.emitCustom('last_round_over'))
+      if (this.engine.getState().ended) return
+      const winner = this.definition.winner
+      this.runEffect({ kind: 'call', name: 'end_game', args: { winner }, positional: [] })
       return
     }
     const statePlayers = this.engine.getState().players

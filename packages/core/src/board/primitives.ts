@@ -7,6 +7,7 @@
  *   adjacentEdges(x)       edges of a tile, edges meeting at a vertex
  *   distance(a, b)         hop count between two spaces of the same kind
  *   edgeEnds(edge)         the two vertices an edge joins
+ *   edgeProp(edge, key)    author data on a graph edge (`color`, `length`, ...); null when absent
  *   boardTiles/boardEdges/boardVertices()
  *
  * `x` is a space id or an entity standing on one (its `space` is used).
@@ -91,6 +92,16 @@ export function registerBoardPrimitives(): void {
     returns: LIST_ANY,
     run(ctx, args) {
       return boardTopology(ctx).edgeEndpoints(asSpaceId(args['edge']))
+    },
+  })
+
+  definePrimitive({
+    name: 'edgeProp',
+    params: { edge: { type: { kind: 'any' } }, key: { type: { kind: 'string' } } },
+    returns: { kind: 'any' },
+    run(ctx, args) {
+      const value = boardTopology(ctx).edgeProps(asSpaceId(args['edge']))[asString(args['key'])]
+      return value ?? null
     },
   })
 

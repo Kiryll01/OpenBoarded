@@ -26,8 +26,10 @@ function registerTurnOrderEvents(): void {
   })
 
   registerEventStrategy('custom:last_round_triggered', (state, payload) => {
-    const n = typeof payload['n'] === 'number' ? payload['n'] : 0
-    state.flowState.remainingTurns = Math.max(0, Math.floor(n))
+    const n = Math.max(0, Math.floor(typeof payload['n'] === 'number' ? payload['n'] : 0))
+    // A countdown already running can be shortened, never extended.
+    const current = state.flowState.remainingTurns
+    if (current === undefined || n < current) state.flowState.remainingTurns = n
   })
 }
 

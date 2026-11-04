@@ -6,7 +6,7 @@
  *   lookup   seats()  owned(type, owner?)  where(type, owner?)  first(list)
  *            contents(space)  owned_space(space, player)  prop(x, key, fallback?)
  *            round()
- *   effects  populate(into, type, owner?)   — spawn an entity table into a space
+ *   effects  populate_into(into, type, owner?)   — spawn an entity table into a space
  *            log(text, a?, b?, c?, d?)      — add a line to the game log
  *
  * `and` / `or` short-circuit and take up to four operands; nest for more.
@@ -207,7 +207,7 @@ function registerEffects(): void {
   // Spawn every row of an entity type's tables (x `copies`) into a space.
   // Ids are the row id; `copies > 1` adds `#n`, and an `owner` adds `:owner`.
   define({
-    name: 'populate',
+    name: 'populate_into',
     params: {
       into: { type: { kind: 'space' } },
       type: { type: { kind: 'string' } },
