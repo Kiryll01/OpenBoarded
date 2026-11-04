@@ -39,14 +39,23 @@ export function adjacency(edges: readonly UndirectedEdge[]): Map<string, string[
   return adj
 }
 
-/** Longest simple path length in number of edges, for a player's network. */
-export function longestPath(edges: readonly UndirectedEdge[]): number {
+/**
+ * Longest trail length in number of edges, for a player's network.
+ * `blocked` nodes (e.g. opponent pieces on a vertex) may end a path but are
+ * never passed through.
+ */
+export function longestPath(
+  edges: readonly UndirectedEdge[],
+  options: { blocked?: Iterable<string> } = {},
+): number {
   if (edges.length === 0) return 0
   const adj = adjacency(edges)
+  const blocked = new Set(options.blocked ?? [])
   let best = 0
   const walk = (node: string, used: Set<string>): void => {
     const hops = used.size
     if (hops > best) best = hops
+    if (hops > 0 && blocked.has(node)) return
     for (const next of adj.get(node) ?? []) {
       const key = node < next ? `${node}|${next}` : `${next}|${node}`
       if (used.has(key)) continue

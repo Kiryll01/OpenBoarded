@@ -1,6 +1,6 @@
 import { registerDealPrimitives } from '../deals/deal.js'
-import type { UndirectedEdge } from '../board/graph.js'
 import { adjacency, connected, longestPath } from '../board/graph.js'
+import { asEdges, asSpaceId, registerBoardPrimitives } from '../board/primitives.js'
 import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
 import { evaluateAfterGain } from '../constraints/evaluate.js'
 import type { EffectNode, Modifier } from '../types/concepts.js'
@@ -590,9 +590,9 @@ export function registerBuiltins(): void {
       using: { type: LIST_ANY },
     },
     returns: { kind: 'boolean' },
-    run(_ctx, args) {
+    run(ctx, args) {
       return connected(
-        asEdges(asList(args['using'])),
+        asEdges(asList(args['using']), ctx),
         asString(args['from']),
         asString(args['to']),
       )
@@ -603,10 +603,12 @@ export function registerBuiltins(): void {
     name: 'longestPath',
     params: {
       edges: { type: LIST_ANY },
+      blocked_by: { type: LIST_ANY, optional: true },
     },
     returns: { kind: 'number' },
-    run(_ctx, args) {
-      return longestPath(asEdges(asList(args['edges'])))
+    run(ctx, args) {
+      const blocked = args['blocked_by'] === undefined ? [] : asList(args['blocked_by']).map(asSpaceId)
+      return longestPath(asEdges(asList(args['edges']), ctx), { blocked })
     },
   })
 
@@ -616,8 +618,8 @@ export function registerBuiltins(): void {
       graph: { type: LIST_ANY },
     },
     returns: { kind: 'any' },
-    run(_ctx, args) {
-      const adj = adjacency(asEdges(asList(args['graph'])))
+    run(ctx, args) {
+      const adj = adjacency(asEdges(asList(args['graph']), ctx))
       const out: Record<string, string[]> = {}
       for (const [node, neighbors] of adj) out[node] = neighbors
       return out
@@ -682,25 +684,6 @@ export function registerBuiltins(): void {
 
       return ctx.eval(effect as EffectNode)
     },
-  })
-}
-
-/** Normalize YAML / binding edge shapes into `{ a, b }` undirected edges. */
-function asEdges(items: unknown[]): UndirectedEdge[] {
-  return items.map((item, i) => {
-    if (Array.isArray(item) && item.length >= 2) {
-      return { a: asString(item[0]), b: asString(item[1]) }
-    }
-    if (item !== null && typeof item === 'object') {
-      const o = item as Record<string, unknown>
-      if (o['a'] !== undefined && o['b'] !== undefined) {
-        return { a: asString(o['a']), b: asString(o['b']) }
-      }
-      if (o['from'] !== undefined && o['to'] !== undefined) {
-        return { a: asString(o['from']), b: asString(o['to']) }
-      }
-    }
-    throw new Error(`Expected edge {a,b} or {from,to} at index ${i}`)
   })
 }
 
@@ -819,3 +802,4 @@ function parseDice(spec: string): { count: number; sides: number } {
 registerBuiltins()
 registerCostPrimitives()
 registerDealPrimitives()
+registerBoardPrimitives()

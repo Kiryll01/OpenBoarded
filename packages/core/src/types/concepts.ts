@@ -307,11 +307,46 @@ export interface Trigger {
 
 export type BoardKind = 'hex' | 'grid' | 'graph' | 'vector_tree'
 
+export type BoardLayout =
+  | { shape: 'radius'; radius: number }                 // hex: radius(n) -> 3n(n+1)+1 tiles
+  | { shape: 'rect'; width: number; height: number }    // hex (offset rows) or grid
+
+export interface BoardNode {
+  id: string
+  /** vector_tree only: parent node id (root omits it). */
+  parent?: string
+  /** vector_tree only: custom layout position. */
+  x?: number
+  y?: number
+  /** Any extra author data on the node (color, research, ...). */
+  props?: Record<string, unknown>
+}
+
+export interface BoardEdge {
+  /** Optional author id; defaults to `a-b`. */
+  id?: string
+  a: string
+  b: string
+  props?: Record<string, unknown>
+}
+
+/**
+ * Topology is data declared under `board:` in game.yaml. `vector_tree` is an
+ * irregular layout of positioned nodes with parent links. Omit Board entirely
+ * for non-spatial games (e.g. 21, Court Whisper, Hue Clash).
+ */
 export interface Board {
   kind: BoardKind
-  // Topology is data. Hex/grid/graph live in board.yaml.
-  // `vector_tree` is an irregular custom layout of positioned nodes.
-  // Omit Board entirely for non-spatial games (e.g. 21).
+  /** hex / grid: shape of the tile field. */
+  layout?: BoardLayout
+  /** grid: 4 (orthogonal, default) or 8 (with diagonals). */
+  connectivity?: 4 | 8
+  /** graph / vector_tree: explicit nodes (derived from edges when omitted). */
+  nodes?: BoardNode[]
+  /** graph: explicit edges. */
+  edges?: BoardEdge[]
+  /** Remaining author data (tile terrain, numbers, ...) kept verbatim for packs. */
+  data?: Record<string, unknown>
 }
 
 // ---------------------------------------------------------------------------
