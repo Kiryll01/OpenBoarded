@@ -46,6 +46,7 @@ export type {
   GameState,
   PlayerView,
   PropDefinition,
+  RevealedView,
   StatDefinition,
   Winner,
 } from './types/state.js'
@@ -181,6 +182,7 @@ export {
 export type { PushWindowParams } from './windows/index.js'
 
 export { buildPlayerView } from './play/view.js'
+export { renderPlayerView } from './play/render.js'
 
 export { StorytellerRunner, parseStorytellerSection } from './storyteller/index.js'
 

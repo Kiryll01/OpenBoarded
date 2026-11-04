@@ -26,6 +26,7 @@ let maxTurns = 999
 /** On which actor + visit index to eliminate bob (1-indexed visit of that actor). */
 let eliminateBobOnActorVisit: { actor: string; visit: number } | null = null
 const actorVisits: Record<string, number> = {}
+let eliminateAliceOnFirstVisit = false
 
 function resetSeq(max: number, onVisit: { actor: string; visit: number } | null = null): void {
   seq.length = 0
@@ -49,6 +50,9 @@ function ensurePrimitives(): void {
         if (bob && bob.status !== 'eliminated') {
           ctx.emit({ type: 'player_eliminated', payload: { player: 'bob' } })
         }
+      }
+      if (eliminateAliceOnFirstVisit && ctx.actor === 'alice' && actorVisits['alice'] === 1) {
+        ctx.emit({ type: 'player_eliminated', payload: { player: 'alice' } })
       }
       if (seq.length >= maxTurns) {
         ctx.emit({ type: 'game_ended', payload: { winner: null } })
@@ -207,4 +211,35 @@ test('eliminate primitive is idempotent', () => {
   // Only one player_eliminated event should be in the log
   const elimEvents = state.log.filter((e) => e.type === 'player_eliminated')
   assert.equal(elimEvents.length, 1)
+})
+
+test('turn passes to the real successor when the acting seat eliminates itself', () => {
+  ensurePrimitives()
+  const yaml = `
+game: Self Out
+players: { min: 3, max: 3 }
+flow:
+  - phase: main
+    order: clockwise
+    turn:
+      - step: act
+        do: "seating_record()"
+`
+  // alice (first seat) is eliminated during her own turn: bob must be next, not charlie.
+  resetSeq(3)
+  const { definition } = loadFlowGameYamlText(yaml, 'self-out.yaml')
+  const game = new FlowGame({
+    definition,
+    seed: 'seat-7',
+    players: [
+      { id: 'alice', name: 'Alice', kind: 'bot' },
+      { id: 'bob', name: 'Bob', kind: 'bot' },
+      { id: 'charlie', name: 'Charlie', kind: 'bot' },
+    ],
+  })
+  // Start paused? seating_record ends the game at maxTurns; eliminate alice on her first visit.
+  eliminateAliceOnFirstVisit = true
+  driveSync(game, {})
+  eliminateAliceOnFirstVisit = false
+  assert.deepEqual(seq, ['alice', 'bob', 'charlie'])
 })

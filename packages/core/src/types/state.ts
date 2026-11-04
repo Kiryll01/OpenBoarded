@@ -238,6 +238,8 @@ export interface PlayerView {
 
   players: PlayerViewPlayer[]
   spaces: Record<string, SpaceView>   // keyed by space id
+  /** Cards this player was shown by a `reveal` (their own private memory of it). */
+  revealed: RevealedView[]
   openWindows: string[]               // window ids currently open
   pendingDecision: DecisionRequest | null   // null if it's not this player's turn to decide
   flowState: FlowState
@@ -250,6 +252,17 @@ export interface PlayerViewPlayer {
   name: string
   // Stats are always visible (unless hidden by a game rule — OQ: not yet modeled)
   stats: Record<string, number>
+}
+
+/** One thing a `reveal` showed this player, frozen as it was at the time. */
+export interface RevealedView {
+  entity: string
+  /** Space the entity was in when revealed. */
+  space: string
+  type: string
+  props: Record<string, unknown>
+  /** Flow turn counter when it happened. */
+  turn: number
 }
 
 export interface SpaceView {

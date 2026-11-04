@@ -51,7 +51,7 @@ const knownEventStrategies: Record<KnownEventType, EventStrategy> = {
   deal_settled: applyDealSettled,
   phase_started: ignoreEvent,
   phase_ended: ignoreEvent,
-  turn_started: ignoreEvent,
+  turn_started: applyTurnStarted,
   turn_ended: ignoreEvent,
   step_started: ignoreEvent,
   step_ended: ignoreEvent,
@@ -145,6 +145,18 @@ function applyDealAccepted(state: GameState, payload: EventPayload): void {
 function applyDealSettled(state: GameState, payload: EventPayload): void {
   const dealId = String(payload['dealId'])
   state.activeDeals = state.activeDeals.filter((d) => d.dealId !== dealId)
+}
+
+/**
+ * `modify(..., until: next_own_turn)` lasts until the target seat's next turn
+ * starts: FlowGame emits `turn_started { player }` at the start of every turn.
+ */
+function applyTurnStarted(state: GameState, payload: EventPayload): void {
+  const player = payload['player']
+  if (typeof player !== 'string') return
+  state.modifiers = state.modifiers.filter(
+    (m) => !(m.target === player && m.scope.type === 'until_event' && m.scope.event === 'next_own_turn'),
+  )
 }
 
 function applyPlayerEliminated(state: GameState, payload: EventPayload): void {

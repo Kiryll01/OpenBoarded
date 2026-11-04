@@ -32,6 +32,10 @@ export function compileCardEffect(yaml: unknown): EffectNode {
     return parseEffect(yaml)
   }
   if (Array.isArray(yaml)) {
+    // A list of plain effects reads like a flow `do:` list: a `bind` with no
+    // `then` scopes over the steps after it. (Lists holding domain notation
+    // are compiled item by item.)
+    if (!yaml.some(isDomainEffect)) return yamlToEffect(yaml)
     const steps = yaml.map((item) => compileCardEffect(item))
     return steps.length === 1 ? steps[0]! : { kind: 'sequence', steps }
   }
@@ -43,6 +47,15 @@ export function compileCardEffect(yaml: unknown): EffectNode {
     return yamlToEffect(yaml)
   }
   return { kind: 'literal', value: false }
+}
+
+function isDomainEffect(item: unknown): boolean {
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    !Array.isArray(item) &&
+    typeof (item as Record<string, unknown>)['type'] === 'string'
+  )
 }
 
 // ---------------------------------------------------------------------------
