@@ -1,96 +1,85 @@
 /**
- * Entity, space, template and resource-cost primitives callable from YAML.
+ * Entity creation and destruction, and resource costs, callable from YAML.
  *
- *   entities(sel?)             all entities whose type or tag is `sel`
- *   entitiesAt(space, sel?)    entities standing on a space (board tile / edge / vertex, deck, ...)
- *   occupied(space, sel?)      is anything (matching `sel`) on the space
- *   ownerAt(space, sel?)       owner of the first entity on the space, or false
- *   spaceOf(entity)            the space an entity stands on
- *   templates(type)            ids of the YAML table rows (cards/*.yaml) of an entity type
- *   typeProp(type, prop)       a prop default declared on an entity type in game.yaml
- *   rule(id)                   a `rules:` constant
- *   players() / round()        seat ids / current round number
- *   create(type, at, owner?)   spawn an entity of a declared type onto a space
- *   destroy(entity)            remove an entity
- *   populate(type, into)       spawn one entity per table-row copy of a type into a space
- *   afford(cost) / spend(cost) pay a `{ stat: n }` cost from the actor's stats
+ *   create(name, to, owner?, n?)   one new entity of a declared type, or of a card-table row
+ *                                  by id; with `n` it makes n copies and returns the list.
+ *                                  Ids are `<name>#<k>`, never reused. The owner defaults to
+ *                                  the seat when `to` is a per-player space, else nobody
+ *   destroy(entity)                remove an entity
+ *   populate(type, to, owner?, where?, opaque?)
+ *                                  one entity per copy of every table row of an entity type
+ *                                  (optionally only rows matching the `where` predicate).
+ *                                  Ids are the row id (`row#k` for several copies, `row:owner`
+ *                                  with an owner). With `opaque: true` the order is shuffled
+ *                                  with the seeded RNG and ids are `<type>_<n>`, so a card
+ *                                  face-down in a hidden space cannot be told from its id.
+ *                                  Returns how many were made
+ *   afford(cost) / spend(cost)     pay a `{ stat: n }` cost from the actor stats
  *
- * Costs are plain `{ stat: n }` maps, so a pack keeps them as YAML data
- * (`entities.<type>.props.cost`) and spends them with `spend(typeProp(road, cost))`.
+ * Every entity made from a table row remembers it in `props.template`, which is
+ * where `apply(card.on_play)` finds the row effect. Costs are plain `{ stat: n }`
+ * maps, so a pack keeps them as YAML data (`entities.<type>.props.cost`) and
+ * spends them with `spend(typeProp(road, cost))`.
  */
 
-import type { Entity, Modifier } from '../types/concepts.js'
-import { definePrimitive, getPrimitive, type PrimitiveContext, type PrimitiveDef } from './registry.js'
-import { asEntityId, asNumber, asString } from './values.js'
+import type { EffectNode, Entity, Modifier } from '../types/concepts.js'
+import type { EntityTemplate } from '../types/state.js'
+import { ownerOfSpace } from '../spaces.js'
+import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
+import { plainProps, templateRecord, typeDefaults } from './space-ops.js'
+import { asEntityId, asNumber, asString, evalOverItem, isTruthy } from './values.js'
 
 const ANY = { kind: 'any' as const }
-const LIST_ANY = { kind: 'list' as const, of: ANY }
 
-function define(def: PrimitiveDef): void {
-  if (!getPrimitive(def.name)) definePrimitive(def)
+/** Owner argument: absent or `false` means none. */
+function ownerArg(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  return value === false || value === null ? null : asString(value)
 }
 
-/** Does an entity match a selector: its type name or one of its tags? */
-export function matchesSelector(entity: Entity, selector: string | undefined): boolean {
-  return selector === undefined || entity.type === selector || entity.tags.includes(selector)
-}
-
-export function entitiesAtSpace(ctx: PrimitiveContext, space: string, selector?: string): Entity[] {
-  const ids = ctx.state.spaces.get(space)?.entities ?? []
-  const out: Entity[] = []
-  for (const id of ids) {
-    const entity = ctx.state.entities.get(id)
-    if (entity && matchesSelector(entity, selector)) out.push(entity)
+/** Next unused `<base>#<k>`; ids of destroyed entities are not handed out again. */
+function freshId(ctx: PrimitiveContext, base: string, serial: { n: number }): string {
+  if (serial.n === 0) {
+    let made = 0
+    const prefix = `${base}#`
+    for (const e of ctx.state.log) {
+      const id = e.type === 'entity_created' ? (e.payload['entity'] as Entity | undefined)?.id : undefined
+      if (typeof id === 'string' && id.startsWith(prefix)) made++
+    }
+    serial.n = made
   }
-  return out
+  let id: string
+  do {
+    serial.n += 1
+    id = `${base}#${serial.n}`
+  } while (ctx.state.entities.has(id))
+  return id
 }
 
-/** A space id from a string or an entity (its own space is used for entities). */
-function spaceArg(value: unknown): string {
-  if (value !== null && typeof value === 'object' && 'space' in value) return (value as Entity).space
-  return asString(value)
-}
-
-function optionalSelector(value: unknown): string | undefined {
-  return value === undefined ? undefined : asString(value)
-}
-
-/** Props declared on an entity type in game.yaml (`entities.<type>.props`), with their defaults. */
-export function typeDefaults(ctx: PrimitiveContext, type: string): Record<string, unknown> {
-  const def = ctx.definition.entityTypes[type]
-  if (!def) throw new Error(`Unknown entity type "${type}" (declare it under entities: in game.yaml)`)
-  const out: Record<string, unknown> = {}
-  for (const [name, prop] of Object.entries(def.props)) {
-    if (prop.default !== undefined) out[name] = structuredClone(prop.default)
-  }
-  return out
-}
-
-/** Spawn one entity of a declared type; ids are `<type>#<n>` and never reused. */
+/**
+ * Create one entity of a declared type, or from a card-table row (by id), on
+ * `at`. Props come from the type defaults, then the row.
+ */
 export function createEntity(
   ctx: PrimitiveContext,
-  type: string,
+  name: string,
   at: string,
-  owner: string | null,
-  serial?: { n: number },
+  owner?: string | null,
+  serial: { n: number } = { n: 0 },
 ): Entity {
-  const def = ctx.definition.entityTypes[type]
-  if (!def) throw new Error(`Unknown entity type "${type}" (declare it under entities: in game.yaml)`)
-  if (serial === undefined) {
-    let made = 0
-    for (const e of ctx.state.log) {
-      if (e.type === 'entity_created' && (e.payload['entity'] as Entity | undefined)?.type === type) made++
-    }
-    serial = { n: made }
-  }
-  serial.n += 1
+  const row = ctx.definition.entityTemplates.find((t) => t.id === name)
+  const type = row?.type ?? name
+  const typeDef = ctx.definition.entityTypes[type]
+  if (!row && !typeDef) throw new Error(`create: unknown entity type or table row "${name}"`)
+  const props: Record<string, unknown> = typeDef ? typeDefaults(ctx, type) : {}
+  if (row) Object.assign(props, plainProps(row), { template: row.id })
   const entity: Entity = {
-    id: `${type}#${serial.n}`,
+    id: freshId(ctx, row?.id ?? type, serial),
     type,
-    tags: [...def.tags],
-    props: typeDefaults(ctx, type),
+    tags: [...(row?.tags ?? typeDef?.tags ?? [])],
+    props,
     space: at,
-    owner,
+    owner: owner !== undefined ? owner : (ownerOfSpace(ctx.definition.spaceDefinitions, at) ?? null),
   }
   ctx.emit({ type: 'entity_created', payload: { entity } })
   return ctx.state.entities.get(entity.id) ?? entity
@@ -111,119 +100,41 @@ function canAfford(ctx: PrimitiveContext, cost: Cost): boolean {
   return Object.entries(cost).every(([stat, n]) => ctx.getStat(stat, ctx.actor) >= n)
 }
 
+/** Table rows of one entity type, with copies, in table order; `where` filters rows. */
+function rowQueue(ctx: PrimitiveContext, type: string, where: EffectNode | undefined): EntityTemplate[] {
+  const queue: EntityTemplate[] = []
+  for (const row of ctx.definition.entityTemplates) {
+    if (row.type !== type) continue
+    if (where && !isTruthy(evalOverItem(ctx, where, templateRecord(row)))) continue
+    for (let i = 0; i < row.copies; i++) queue.push(row)
+  }
+  return queue
+}
+
 export function registerEntityPrimitives(): void {
-  define({
-    name: 'entities',
-    params: { selector: { type: { kind: 'string' }, optional: true } },
-    returns: LIST_ANY,
-    run(ctx, args) {
-      const selector = optionalSelector(args['selector'])
-      return [...ctx.state.entities.values()].filter((e) => matchesSelector(e, selector))
-    },
-  })
+  if (getPrimitive('create')) return
 
-  define({
-    name: 'entitiesAt',
-    params: { space: { type: ANY }, selector: { type: { kind: 'string' }, optional: true } },
-    returns: LIST_ANY,
-    run: (ctx, args) => entitiesAtSpace(ctx, spaceArg(args['space']), optionalSelector(args['selector'])),
-  })
-
-  define({
-    name: 'occupied',
-    params: { space: { type: ANY }, selector: { type: { kind: 'string' }, optional: true } },
-    returns: { kind: 'boolean' },
-    run: (ctx, args) =>
-      entitiesAtSpace(ctx, spaceArg(args['space']), optionalSelector(args['selector'])).length > 0,
-  })
-
-  define({
-    name: 'ownerAt',
-    params: { space: { type: ANY }, selector: { type: { kind: 'string' }, optional: true } },
-    returns: ANY,
-    run(ctx, args) {
-      const first = entitiesAtSpace(ctx, spaceArg(args['space']), optionalSelector(args['selector']))[0]
-      return first?.owner ?? false
-    },
-  })
-
-  define({
-    name: 'spaceOf',
-    params: { entity: { type: ANY } },
-    returns: { kind: 'space' },
-    run(ctx, args) {
-      const id = asEntityId(args['entity'])
-      const entity = ctx.state.entities.get(id)
-      if (!entity) throw new Error(`Unknown entity "${id}"`)
-      return entity.space
-    },
-  })
-
-  define({
-    name: 'templates',
-    params: { type: { type: { kind: 'string' } } },
-    returns: LIST_ANY,
-    run(ctx, args) {
-      const type = asString(args['type'])
-      return ctx.definition.entityTemplates.filter((t) => t.type === type).map((t) => t.id)
-    },
-  })
-
-  define({
-    name: 'typeProp',
-    params: { type: { type: { kind: 'string' } }, prop: { type: { kind: 'string' } } },
-    returns: ANY,
-    run(ctx, args) {
-      const type = asString(args['type'])
-      const prop = asString(args['prop'])
-      const defaults = typeDefaults(ctx, type)
-      if (!(prop in defaults)) throw new Error(`Entity type "${type}" declares no prop "${prop}"`)
-      return defaults[prop]
-    },
-  })
-
-  define({
-    name: 'rule',
-    params: { id: { type: { kind: 'string' } } },
-    returns: ANY,
-    run(ctx, args) {
-      const id = asString(args['id'])
-      if (!ctx.definition.ruleDefinitions.some((r) => r.id === id)) {
-        throw new Error(`Unknown rule "${id}" (declare it under rules: in game.yaml)`)
-      }
-      return ctx.getRule(id)
-    },
-  })
-
-  define({
-    name: 'players',
-    params: {},
-    returns: LIST_ANY,
-    run: (ctx) => ctx.state.players.filter((p) => p.status === 'active').map((p) => p.id),
-  })
-
-  define({
-    name: 'round',
-    params: {},
-    returns: { kind: 'number' },
-    run: (ctx) => ctx.state.flowState.round,
-  })
-
-  define({
+  definePrimitive({
     name: 'create',
     params: {
-      type: { type: { kind: 'string' } },
-      at: { type: ANY },
+      name: { type: { kind: 'string' } },
+      to: { type: { kind: 'space' } },
       owner: { type: { kind: 'player' }, optional: true },
+      n: { type: { kind: 'number' }, optional: true },
     },
-    returns: { kind: 'entity' },
+    returns: ANY,
     run(ctx, args) {
-      const owner = args['owner'] === undefined || args['owner'] === false ? null : asString(args['owner'])
-      return createEntity(ctx, asString(args['type']), asString(args['at']), owner)
+      const name = asString(args['name'])
+      const to = asString(args['to'])
+      const owner = ownerArg(args['owner'])
+      if (args['n'] === undefined) return createEntity(ctx, name, to, owner)
+      const serial = { n: 0 }
+      const count = Math.max(0, Math.floor(asNumber(args['n'])))
+      return Array.from({ length: count }, () => createEntity(ctx, name, to, owner, serial))
     },
   })
 
-  define({
+  definePrimitive({
     name: 'destroy',
     params: { entity: { type: { kind: 'entity' } } },
     returns: ANY,
@@ -236,41 +147,76 @@ export function registerEntityPrimitives(): void {
     },
   })
 
-  define({
+  definePrimitive({
     name: 'populate',
-    params: { type: { type: { kind: 'string' } }, into: { type: { kind: 'space' } } },
+    params: {
+      type: { type: { kind: 'string' } },
+      to: { type: { kind: 'space' } },
+      owner: { type: { kind: 'player' }, optional: true },
+      where: { type: { kind: 'expr' }, optional: true },
+      opaque: { type: { kind: 'boolean' }, optional: true },
+    },
     returns: { kind: 'number' },
     run(ctx, args) {
       const type = asString(args['type'])
-      const into = asString(args['into'])
-      let made = 0
-      for (const t of ctx.definition.entityTemplates) {
-        if (t.type !== type) continue
-        for (let copy = 1; copy <= t.copies; copy++) {
-          const entity: Entity = {
-            id: t.copies > 1 ? `${t.id}#${copy}` : t.id,
-            type: t.type,
-            tags: [...t.tags],
-            props: structuredClone(t.props),
-            space: into,
-            owner: null,
-          }
-          ctx.emit({ type: 'entity_created', payload: { entity } })
-          made++
+      const to = asString(args['to'])
+      const owner = ownerArg(args['owner'])
+      const where = args['where'] as EffectNode | undefined
+      const opaque = args['opaque'] !== undefined && isTruthy(args['opaque'])
+      if (!ctx.definition.entityTypes[type] && !ctx.definition.entityTemplates.some((t) => t.type === type)) {
+        throw new Error(`populate: unknown entity type "${type}"`)
+      }
+      const seatOwner = owner !== undefined ? owner : (ownerOfSpace(ctx.definition.spaceDefinitions, to) ?? null)
+      const queue = rowQueue(ctx, type, where)
+
+      if (opaque) {
+        // Fisher-Yates with the seeded RNG: ids are assigned in this order.
+        for (let i = queue.length - 1; i > 0; i--) {
+          const j = ctx.randomInt(0, i)
+          const tmp = queue[i]!
+          queue[i] = queue[j]!
+          queue[j] = tmp
         }
       }
-      return made
+
+      let n = 0
+      const copyOf = new Map<string, number>()
+      for (const row of queue) {
+        let id: string
+        if (opaque) {
+          do {
+            n += 1
+            id = `${type}_${n}`
+          } while (ctx.state.entities.has(id))
+        } else {
+          const copy = (copyOf.get(row.id) ?? 0) + 1
+          copyOf.set(row.id, copy)
+          const base = owner ? `${row.id}:${owner}` : row.id
+          id = row.copies > 1 ? `${base}#${copy}` : base
+          if (ctx.state.entities.has(id)) throw new Error(`populate: entity "${id}" already exists`)
+        }
+        const entity: Entity = {
+          id,
+          type: row.type,
+          tags: [...row.tags],
+          props: { ...typeDefaultsOrEmpty(ctx, type), ...plainProps(row), template: row.id },
+          space: to,
+          owner: seatOwner,
+        }
+        ctx.emit({ type: 'entity_created', payload: { entity } })
+      }
+      return queue.length
     },
   })
 
-  define({
+  definePrimitive({
     name: 'afford',
     params: { cost: { type: ANY } },
     returns: { kind: 'boolean' },
     run: (ctx, args) => canAfford(ctx, asCost(args['cost'])),
   })
 
-  define({
+  definePrimitive({
     name: 'spend',
     params: { cost: { type: ANY } },
     returns: ANY,
@@ -294,4 +240,8 @@ export function registerEntityPrimitives(): void {
       return cost
     },
   })
+}
+
+function typeDefaultsOrEmpty(ctx: PrimitiveContext, type: string): Record<string, unknown> {
+  return ctx.definition.entityTypes[type] ? typeDefaults(ctx, type) : {}
 }

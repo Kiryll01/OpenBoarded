@@ -1,18 +1,21 @@
 /**
- * Seat, rule and log primitives: `players`, `rule`, `first`, `last`, `log`.
+ * Seat, rule and log primitives: `players`, `rule`, `round`, `log`.
  *
- *   players()                 seats still in the game, as entity-like records
+ *   players(status?)          seats still in the game, as entity-like records
+ *                             (`p.id`, `p.name`; they compare and index like ids)
  *   rule(burn_cards)          a `rules:` default from game.yaml
- *   first(list) / last(list)  ends of a list (null when empty)
+ *   round()                   the current round number
  *   log("{current_player} plays {card.props.name}.")
- *                             a public line in the game log; `{path}` is looked
- *                             up like any identifier (seat ids show as names)
+ *   log("{} moves to {}", current_player, dest)
+ *                             a public line in the game log. `{path}` is looked up
+ *                             like any identifier, `{}` takes the next argument;
+ *                             seat ids show as names, entities by their name
  */
 
 import type { EffectNode, Entity } from '../types/concepts.js'
 import type { Player } from '../types/state.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
-import { asList, asString, isEntity } from './values.js'
+import { asString, isEntity } from './values.js'
 
 export type SeatStatus = 'active' | 'eliminated' | 'all'
 
@@ -43,6 +46,8 @@ export function parseSeatStatus(raw: unknown): SeatStatus {
   throw new Error(`Unknown seat status "${s}" (expected active, eliminated or all)`)
 }
 
+const LOG_ARGS = ['a', 'b', 'c', 'd'] as const
+
 export function registerGameOps(): void {
   if (getPrimitive('players')) return
 
@@ -57,35 +62,40 @@ export function registerGameOps(): void {
     name: 'rule',
     params: { id: { type: { kind: 'string' } } },
     returns: { kind: 'any' },
-    run: (ctx, args) => ctx.getRule(asString(args['id'])),
-  })
-
-  definePrimitive({
-    name: 'first',
-    params: { collection: { type: { kind: 'list', of: { kind: 'any' } } } },
-    returns: { kind: 'any' },
-    run: (_ctx, args) => asList(args['collection'])[0] ?? null,
-  })
-
-  definePrimitive({
-    name: 'last',
-    params: { collection: { type: { kind: 'list', of: { kind: 'any' } } } },
-    returns: { kind: 'any' },
-    run(_ctx, args) {
-      const items = asList(args['collection'])
-      return items[items.length - 1] ?? null
+    run(ctx, args) {
+      const id = asString(args['id'])
+      if (!ctx.definition.ruleDefinitions.some((r) => r.id === id)) {
+        throw new Error(`Unknown rule "${id}" (declare it under rules: in game.yaml)`)
+      }
+      return ctx.getRule(id)
     },
   })
 
   definePrimitive({
+    name: 'round',
+    params: {},
+    returns: { kind: 'number' },
+    run: (ctx) => ctx.state.flowState.round,
+  })
+
+  definePrimitive({
     name: 'log',
-    params: { text: { type: { kind: 'string' } } },
+    params: {
+      text: { type: { kind: 'string' } },
+      a: { type: { kind: 'any' }, optional: true },
+      b: { type: { kind: 'any' }, optional: true },
+      c: { type: { kind: 'any' }, optional: true },
+      d: { type: { kind: 'any' }, optional: true },
+    },
     returns: { kind: 'string' },
     run(ctx, args) {
-      const text = asString(args['text']).replace(
-        /\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}/g,
-        (_match, path: string) => show(ctx, ctx.eval({ kind: 'ident', path: path.split('.') } as EffectNode)),
-      )
+      const fill = LOG_ARGS.map((name) => args[name]).filter((v) => v !== undefined)
+      let next = 0
+      const text = asString(args['text'])
+        .replace(/\{\}/g, () => (next < fill.length ? show(ctx, fill[next++]) : ''))
+        .replace(/\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}/g, (_match, path: string) =>
+          show(ctx, ctx.eval({ kind: 'ident', path: path.split('.') } as EffectNode)),
+        )
       ctx.emit({ type: 'custom:log', payload: { text } })
       return text
     },

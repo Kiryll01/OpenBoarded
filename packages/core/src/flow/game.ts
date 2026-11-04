@@ -737,9 +737,6 @@ export class FlowGame implements Playable<PlayerView> {
           this.note('Draw.')
         }
       }
-      if (ev.type === 'custom:log') {
-        this.note(String(ev.payload['text'] ?? ''))
-      }
       if (ev.type === 'player_eliminated') {
         const id = String(ev.payload['player'] ?? '')
         this.note(`${this.playerName(id)} is out.`)

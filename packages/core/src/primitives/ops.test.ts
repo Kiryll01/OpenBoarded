@@ -64,14 +64,14 @@ function run(engine: Engine, effect: string, actor = 'alice'): unknown {
 // Logic / arithmetic
 // ---------------------------------------------------------------------------
 
-test('logic primitives: not, and, or, neq, comparisons, add, sub', () => {
+test('logic primitives: not, and, or, ne, comparisons, add, sub', () => {
   const engine = table()
   assert.equal(run(engine, 'not(false)'), true)
   assert.equal(run(engine, 'and(true, gt(3, 2), lte(2, 2))'), true)
   assert.equal(run(engine, 'and(true, lt(3, 2))'), false)
   assert.equal(run(engine, 'or(false, false, gte(5, 5))'), true)
-  assert.equal(run(engine, 'neq(1, 2)'), true)
-  assert.equal(run(engine, 'neq(2, 2)'), false)
+  assert.equal(run(engine, 'ne(1, 2)'), true)
+  assert.equal(run(engine, 'ne(2, 2)'), false)
   assert.equal(run(engine, 'add(2, sub(10, 4))'), 8)
 })
 
@@ -86,14 +86,14 @@ test('and / or stop at the first deciding operand', () => {
 // Seats, spaces, templates
 // ---------------------------------------------------------------------------
 
-test('seat / seats address per-player spaces; players lists seats still in', () => {
+test('zone / zones address per-player spaces; players lists seats still in', () => {
   const engine = table()
-  assert.equal(run(engine, 'seat(hand)', 'bob'), 'hand:bob')
-  assert.equal(run(engine, 'seat(hand, cy)'), 'hand:cy')
-  assert.deepEqual(run(engine, 'seats(hand)'), ['hand:alice', 'hand:bob', 'hand:cy'])
+  assert.equal(run(engine, 'zone(hand)', 'bob'), 'hand:bob')
+  assert.equal(run(engine, 'zone(hand, cy)'), 'hand:cy')
+  assert.deepEqual(run(engine, 'zones(hand)'), ['hand:alice', 'hand:bob', 'hand:cy'])
 
   run(engine, 'eliminate(bob)')
-  assert.deepEqual(run(engine, 'seats(hand)'), ['hand:alice', 'hand:cy'])
+  assert.deepEqual(run(engine, 'zones(hand)'), ['hand:alice', 'hand:cy'])
   const left = run(engine, 'players()') as Array<{ id: string; name: string; type: string }>
   assert.deepEqual(left.map((p) => p.id), ['alice', 'cy'])
   assert.equal(left[0]?.type, 'player')
@@ -101,22 +101,22 @@ test('seat / seats address per-player spaces; players lists seats still in', () 
   assert.equal((run(engine, 'players(all)') as unknown[]).length, 3)
 })
 
-test('rule, first, last, catalog', () => {
+test('rule, first, last, templates', () => {
   const engine = table()
   assert.equal(run(engine, 'rule(start_hand)'), 2)
   assert.equal(run(engine, 'first(players())') !== null, true)
   assert.equal((run(engine, 'last(players())') as { id: string }).id, 'cy')
   assert.equal(run(engine, 'first(contents(deck))'), null)
 
-  const cards = run(engine, "catalog('card')") as Array<{ id: string; props: Record<string, unknown> }>
+  const cards = run(engine, "templates(card)") as Array<{ id: string; props: Record<string, unknown> }>
   assert.deepEqual(cards.map((c) => c.id), ['ace', 'king', 'joker'])
   assert.equal(cards[0]?.props['copies'], 3)
   assert.equal(cards[1]?.props['rank'], 13)
 })
 
-test('spawn makes copies per template with opaque ids and a template link', () => {
+test('populate(opaque) makes copies per template with opaque ids and a template link', () => {
   const engine = table()
-  assert.equal(run(engine, "spawn(deck, 'card')"), 6)
+  assert.equal(run(engine, "populate(card, deck, opaque: true)"), 6)
   const state = engine.getState()
   const ids = state.spaces.get('deck')!.entities
   assert.equal(ids.length, 6)
@@ -134,19 +134,19 @@ test('spawn makes copies per template with opaque ids and a template link', () =
   assert.deepEqual(byTemplate, { ace: 3, king: 1, joker: 2 })
 })
 
-test('spawn ids do not reveal the card: same ids across seeds hold different cards', () => {
+test('populate(opaque) ids do not reveal the card: same ids across seeds hold different cards', () => {
   const orders = new Set<string>()
   for (const seed of ['s1', 's2', 's3', 's4', 's5']) {
     const engine = createEngine(emptyDefinition({ spaceDefinitions: SPACES, entityTemplates: TEMPLATES }))
     engine.startGame([{ id: 'alice', name: 'Alice' }], seed)
-    run(engine, "spawn(deck, 'card')")
+    run(engine, "populate(card, deck, opaque: true)")
     const state = engine.getState()
     orders.add(state.spaces.get('deck')!.entities.map((id) => state.entities.get(id)!.props['template']).join(','))
   }
   assert.ok(orders.size > 1, 'card_1 is not always the same template')
 })
 
-test('spawn can filter templates with a predicate and strips compiled effects', () => {
+test('populate(opaque) can filter templates with a predicate and strips compiled effects', () => {
   const engine = createEngine(
     emptyDefinition({
       spaceDefinitions: SPACES,
@@ -157,8 +157,8 @@ test('spawn can filter templates with a predicate and strips compiled effects', 
     }),
   )
   engine.startGame([{ id: 'alice', name: 'Alice' }], 'p')
-  assert.equal(run(engine, "spawn(deck, 'card', t => gt(t.props.rank, 5))"), 1)
-  assert.equal(run(engine, "spawn(deck, 'card', t => lt(t.props.rank, 5))"), 2)
+  assert.equal(run(engine, "populate(card, deck, opaque: true, where: t => gt(t.props.rank, 5))"), 1)
+  assert.equal(run(engine, "populate(card, deck, opaque: true, where: t => lt(t.props.rank, 5))"), 2)
   const state = engine.getState()
   for (const e of state.entities.values()) {
     assert.equal(Object.keys(e.props).some((k) => k.startsWith('_compiled_')), false)
@@ -180,8 +180,8 @@ test('resolveSpace maps hand:alice onto the per-player declaration', () => {
 
 test('views redact other seats per-player spaces by their declared visibility', () => {
   const engine = table()
-  run(engine, "spawn(deck, 'card')")
-  run(engine, 'deal(deck, seats(hand), rule(start_hand))')
+  run(engine, "populate(card, deck, opaque: true)")
+  run(engine, 'deal(deck, zones(hand), rule(start_hand))')
 
   const alice = engine.getView('alice')
   const own = alice.spaces['hand:alice']!
@@ -200,27 +200,27 @@ test('views redact other seats per-player spaces by their declared visibility', 
 
 test('draw and move into a per-player space set the entity owner', () => {
   const engine = table()
-  run(engine, "spawn(deck, 'card')")
-  run(engine, 'draw(deck, seat(hand, bob), 1)')
+  run(engine, "populate(card, deck, opaque: true)")
+  run(engine, 'draw(deck, zone(hand, bob), 1)')
   const state = engine.getState()
   const drawn = state.spaces.get('hand:bob')!.entities[0]!
   assert.equal(state.entities.get(drawn)!.owner, 'bob')
 
-  run(engine, `move(${drawn}, seat(discarded, bob))`)
+  run(engine, `move(${drawn}, zone(discarded, bob))`)
   assert.equal(engine.getState().entities.get(drawn)!.owner, 'bob')
 })
 
 test('declared capacity: draw stops when full, move into a full space throws', () => {
   const engine = table()
-  run(engine, "spawn(deck, 'card')")
-  run(engine, 'draw(deck, seat(hand, alice), 5)')
+  run(engine, "populate(card, deck, opaque: true)")
+  run(engine, 'draw(deck, zone(hand, alice), 5)')
   assert.equal(engine.getState().spaces.get('hand:alice')!.entities.length, 2, 'hand holds two')
   assert.equal(spaceHasRoom(SPACES, engine.getState(), 'hand:alice'), false)
   assert.equal(engine.getState().spaces.get('deck')!.entities.length, 4)
 
-  assert.throws(() => run(engine, 'move(first(contents(deck)), seat(hand, alice))'), /full/)
+  assert.throws(() => run(engine, 'move(first(contents(deck)), zone(hand, alice))'), /full/)
   // Other seats' copies are separate spaces.
-  run(engine, 'move(first(contents(deck)), seat(hand, bob))')
+  run(engine, 'move(first(contents(deck)), zone(hand, bob))')
 })
 
 // ---------------------------------------------------------------------------
@@ -229,12 +229,12 @@ test('declared capacity: draw stops when full, move into a full space throws', (
 
 test('reveal(space, to: seat) shows the card to that seat only', () => {
   const engine = table()
-  run(engine, "spawn(deck, 'card')")
-  run(engine, 'draw(deck, seat(hand, bob), 1)')
+  run(engine, "populate(card, deck, opaque: true)")
+  run(engine, 'draw(deck, zone(hand, bob), 1)')
   const cardId = engine.getState().spaces.get('hand:bob')!.entities[0]!
   const name = String(engine.getState().entities.get(cardId)!.props['name'])
 
-  run(engine, 'reveal(seat(hand, bob), to: alice)')
+  run(engine, 'reveal(zone(hand, bob), to: alice)')
 
   const seen = engine.getView('alice').revealed
   assert.equal(seen.length, 1)
@@ -249,7 +249,7 @@ test('reveal(space, to: seat) shows the card to that seat only', () => {
 
 test('reveal without a target is public', () => {
   const engine = table()
-  run(engine, "spawn(deck, 'card')")
+  run(engine, "populate(card, deck, opaque: true)")
   run(engine, 'reveal(deck)')
   for (const id of ['alice', 'bob', 'cy']) assert.equal(engine.getView(id).revealed.length, 1)
 })
@@ -260,8 +260,8 @@ test('reveal without a target is public', () => {
 
 test('choose(weight: ...) puts bot hints on the options', () => {
   const engine = table()
-  run(engine, "spawn(deck, 'card')")
-  const paused = engine.runEffect("choose(catalog('card'), 'Pick', weight: c => c.props.rank)", 'alice')
+  run(engine, "populate(card, deck, opaque: true)")
+  const paused = engine.runEffect("choose(templates(card), 'Pick', weight: c => c.props.rank)", 'alice')
   const weights = Object.fromEntries((paused.pendingDecision?.options ?? []).map((o) => [o.value, o.weight]))
   assert.deepEqual(weights, { ace: 1, king: 13, joker: 0 })
 })
@@ -280,7 +280,7 @@ test('apply runs the effect of the template a spawned card came from', () => {
   )
   engine.startGame([{ id: 'alice', name: 'Alice' }], 'apply')
   engine.setBinding('rank_bonus', 2)
-  run(engine, "spawn(deck, 'card')")
+  run(engine, "populate(card, deck, opaque: true)")
   const id = engine.getState().spaces.get('deck')!.entities[0]!
   assert.equal(run(engine, `apply(${id})`), 42)
 })

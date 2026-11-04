@@ -18,16 +18,13 @@ import {
   valueOf,
 } from './values.js'
 import { registerCostPrimitives } from './cost.js'
-import { registerKitPrimitives } from './kit.js'
-import { registerScalarOps } from './scalar-ops.js'
-import { registerStateQueries } from './state-queries.js'
 import { registerGameOps } from './game-ops.js'
 import { registerLogicPrimitives } from './logic.js'
+import { registerListPrimitives } from './lists.js'
+import { registerEntityPrimitives } from './entities.js'
+import { registerPlacementPrimitives } from '../board/placement.js'
 import { registerSpaceOps } from './space-ops.js'
-import { registerOpsPrimitives } from './ops.js'
-import { registerZonePrimitives } from './zones.js'
 import { ownerOfSpace, refillSource, spaceHasRoom } from '../spaces.js'
-import { registerExtraPrimitives } from './extra.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -330,8 +327,7 @@ export function registerBuiltins(): void {
     },
     returns: { kind: 'boolean' },
     run(_ctx, args) {
-      return Object.is(args['left'], args['right'])
-        || args['left'] === args['right']
+      return valueOf(args['left']) === valueOf(args['right'])
     },
   })
 
@@ -846,12 +842,9 @@ registerBuiltins()
 registerCostPrimitives()
 registerDealPrimitives()
 registerBoardPrimitives()
-registerScalarOps()
-registerStateQueries()
-registerKitPrimitives()
 registerLogicPrimitives()
-registerSpaceOps()
+registerListPrimitives()
 registerGameOps()
-registerOpsPrimitives()
-registerZonePrimitives()
-registerExtraPrimitives()
+registerSpaceOps()
+registerEntityPrimitives()
+registerPlacementPrimitives()

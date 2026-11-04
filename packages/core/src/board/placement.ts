@@ -26,7 +26,8 @@
 import type { EffectNode } from '../types/concepts.js'
 import { parseExpression } from '../parser/index.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext, type PrimitiveDef } from '../primitives/registry.js'
-import { createEntity, entitiesAtSpace, typeDefaults } from '../primitives/entities.js'
+import { createEntity } from '../primitives/entities.js'
+import { entitiesAtSpace, typeDefaults } from '../primitives/space-ops.js'
 import { asString, isTruthy } from '../primitives/values.js'
 import { boardTopology } from './primitives.js'
 

@@ -72,33 +72,33 @@ test('zone() names instances; the acting seat is the default key', () => {
   assert.equal(engine.runEffect('zone(supply, penny)', 'bea').value, 'supply:penny')
 })
 
-test('spawn creates cards from table rows into a seat zone, owned by that seat', () => {
+test('create makes cards from table rows into a seat zone, owned by that seat', () => {
   const engine = game()
-  engine.runEffect('spawn(penny, zone(deck, ada), 3)', 'ada')
-  engine.runEffect('spawn(manor, zone(supply, manor))', 'ada') // default: the row's copies
-  assert.deepEqual(ids(engine, 'deck:ada'), ['penny_1', 'penny_2', 'penny_3'])
-  assert.deepEqual(ids(engine, 'supply:manor'), ['manor_1', 'manor_2'])
-  const card = engine.getState().entities.get('penny_2')!
+  engine.runEffect('create(penny, zone(deck, ada), n: 3)', 'ada')
+  engine.runEffect('create(manor, zone(supply, manor), n: 2)', 'ada')
+  assert.deepEqual(ids(engine, 'deck:ada'), ['penny#1', 'penny#2', 'penny#3'])
+  assert.deepEqual(ids(engine, 'supply:manor'), ['manor#1', 'manor#2'])
+  const card = engine.getState().entities.get('penny#2')!
   assert.equal(card.owner, 'ada')
   assert.equal(card.props['template'], 'penny')
   assert.equal(card.props['coins'], 1)
-  assert.equal(engine.getState().entities.get('manor_1')!.owner, null)
+  assert.equal(engine.getState().entities.get('manor#1')!.owner, null)
   // ids keep counting per row
-  engine.runEffect('spawn(penny, zone(discard, bea), 1)', 'ada')
-  assert.deepEqual(ids(engine, 'discard:bea'), ['penny_4'])
-  assert.throws(() => engine.runEffect('spawn(missing, zone(deck, ada), 1)', 'ada'), /no table row/)
+  engine.runEffect('create(penny, zone(discard, bea), n: 1)', 'ada')
+  assert.deepEqual(ids(engine, 'discard:bea'), ['penny#4'])
+  assert.throws(() => engine.runEffect('create(missing, zone(deck, ada), n: 1)', 'ada'), /unknown entity type or table row/)
 })
 
-test('templates(tag) and owned_by()/entities_in()/is_empty() answer queries', () => {
+test('templates(tag) and owned_by()/contents()/is_empty() answer queries', () => {
   const engine = game()
-  engine.runEffect('spawn(penny, zone(deck, ada), 2)', 'ada')
-  engine.runEffect('spawn(manor, zone(hand, ada), 1)', 'ada')
-  engine.runEffect('spawn(manor, zone(supply, manor), 2)', 'ada')
+  engine.runEffect('create(penny, zone(deck, ada), n: 2)', 'ada')
+  engine.runEffect('create(manor, zone(hand, ada), n: 1)', 'ada')
+  engine.runEffect('create(manor, zone(supply, manor), n: 2)', 'ada')
   const q = (src: string) => engine.runEffect(src, 'ada').value
   assert.equal(q('count(templates())'), 3)
   assert.equal(q('count(templates(supply))'), 2)
   assert.equal(q('count(templates(starting))'), 1)
-  assert.equal(q('count(entities_in(zone(deck)))'), 2)
+  assert.equal(q('count(contents(zone(deck)))'), 2)
   assert.equal(q('count(owned_by(ada))'), 3)
   assert.equal(q('count(owned_by(bea))'), 0)
   assert.equal(q('sum(owned_by(ada), c => c.props.vp)'), 3)
@@ -108,9 +108,9 @@ test('templates(tag) and owned_by()/entities_in()/is_empty() answer queries', ()
 
 test("draw reshuffles the same seat's discard when its deck runs dry", () => {
   const engine = game()
-  engine.runEffect('spawn(penny, zone(deck, ada), 1)', 'ada')
-  engine.runEffect('spawn(manor, zone(discard, ada), 3)', 'ada')
-  engine.runEffect('spawn(penny, zone(discard, bea), 1)', 'ada')
+  engine.runEffect('create(penny, zone(deck, ada), n: 1)', 'ada')
+  engine.runEffect('create(manor, zone(discard, ada), n: 3)', 'ada')
+  engine.runEffect('create(penny, zone(discard, bea), n: 1)', 'ada')
 
   engine.runEffect('draw(zone(deck), zone(hand), 3)', 'ada')
 
@@ -120,27 +120,27 @@ test("draw reshuffles the same seat's discard when its deck runs dry", () => {
   for (const id of ids(engine, 'deck:ada')) {
     assert.equal(engine.getState().entities.get(id)!.owner, 'ada', 'reshuffled cards stay with their seat')
   }
-  assert.deepEqual(ids(engine, 'discard:bea'), ['penny_2'], "Bea's pile is untouched")
+  assert.deepEqual(ids(engine, 'discard:bea'), ['penny#2'], "Bea's pile is untouched")
   for (const id of ids(engine, 'hand:ada')) {
     assert.equal(engine.getState().entities.get(id)!.owner, 'ada')
   }
   assert.ok(engine.getState().log.some((e) => e.type === 'deck_shuffled'))
 })
 
-test('move into a seat zone hands the card to that seat; shared piles leave it alone', () => {
+test('move into a seat zone hands the card to that seat; a shared pile clears the owner', () => {
   const engine = game()
-  engine.runEffect('spawn(manor, zone(supply, manor), 1)', 'ada')
-  engine.runEffect('move(manor_1, zone(discard, bea))', 'ada')
-  assert.equal(engine.getState().entities.get('manor_1')!.owner, 'bea')
-  engine.runEffect('move(manor_1, zone(supply, manor))', 'ada')
-  assert.equal(engine.getState().entities.get('manor_1')!.owner, 'bea', 'move to a shared pile keeps the owner')
+  engine.runEffect('create(manor, zone(supply, manor), n: 1)', 'ada')
+  engine.runEffect("move('manor#1', zone(discard, bea))", 'ada')
+  assert.equal(engine.getState().entities.get('manor#1')!.owner, 'bea')
+  engine.runEffect("move('manor#1', zone(supply, manor))", 'ada')
+  assert.equal(engine.getState().entities.get('manor#1')!.owner, null, 'a declared shared pile has no owner')
 })
 
 test("player views redact per-seat instances (hand:ada is Ada's alone)", () => {
   const engine = game()
-  engine.runEffect('spawn(manor, zone(hand, ada), 1)', 'ada')
-  engine.runEffect('spawn(penny, zone(deck, ada), 1)', 'ada')
-  engine.runEffect('spawn(penny, zone(discard, ada), 1)', 'ada')
+  engine.runEffect('create(manor, zone(hand, ada), n: 1)', 'ada')
+  engine.runEffect('create(penny, zone(deck, ada), n: 1)', 'ada')
+  engine.runEffect('create(penny, zone(discard, ada), n: 1)', 'ada')
   const def = emptyDefinition({ spaceDefinitions: spaces })
   const mine = buildPlayerView(engine.getState(), def, 'ada')
   const theirs = buildPlayerView(engine.getState(), def, 'bea')
@@ -153,9 +153,9 @@ test("player views redact per-seat instances (hand:ada is Ada's alone)", () => {
 
 test("apply(card) runs the table row's compiled effect for a live card", () => {
   const engine = game()
-  engine.runEffect('spawn(bonus, zone(hand, ada), 1)', 'ada')
+  engine.runEffect('create(bonus, zone(hand, ada), n: 1)', 'ada')
   engine.setBinding('current_player', 'ada')
-  engine.runEffect('apply(bonus_1)', 'ada')
+  engine.runEffect("apply('bonus#1')", 'ada')
   assert.equal(engine.getStat('ada', 'boost'), 2)
 })
 
@@ -171,9 +171,9 @@ spaces:
 flow:
   - phase: setup
     do:
-      - "spawn(tasty, zone(hand, ada), 1)"
-      - "spawn(plain, zone(hand, ada), 1)"
-      - "spawn(rotten, zone(hand, ada), 1)"
+      - "create(tasty, zone(hand, ada), n: 1)"
+      - "create(plain, zone(hand, ada), n: 1)"
+      - "create(rotten, zone(hand, ada), n: 1)"
   - phase: main
     order: clockwise
     turn:
@@ -183,10 +183,10 @@ flow:
         options:
           - eat:
               timing: shop
-              bot: { weight: "if(gt(count(entities_in(zone(hand))), 2), 50, 0)" }
+              bot: { weight: "if(gt(count(contents(zone(hand))), 2), 50, 0)" }
               do:
                 bind: food
-                from: "choose(entities_in(zone(hand)), weight: c => c.props.appeal)"
+                from: "choose(contents(zone(hand)), weight: c => c.props.appeal)"
                 then: "move(food, eaten)"
           - nap:
               timing: shop
@@ -217,5 +217,5 @@ test('window actions carry evaluated bot.weight; choose() carries a per-item wei
   const pick = game.submit({ type: 'answer', id: first.id, player: 'ada', value: 'eat' }).pendingDecision!
   const food = Object.fromEntries((pick.options ?? []).map((o) => [o.label, o.weight]))
   assert.deepEqual(food, { Tasty: 9, Plain: 1, Rotten: 0 })
-  assert.equal(bot(null, pick), 'tasty_1')
+  assert.equal(bot(null, pick), 'tasty#1')
 })

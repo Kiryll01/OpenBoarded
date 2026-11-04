@@ -126,3 +126,45 @@ flow:
   assert.equal(result.ended, true)
   assert.deepEqual(result.winner, { kind: 'player', ids: ['ada', 'bea'] })
 })
+
+function scalarEngine() {
+  return createSandbox({ seed: 's', players: [{ id: 'p1', name: 'Ada' }] })
+}
+
+const runScalar = (src: string) => scalarEngine().runEffect(src, 'p1').value
+
+test('scalar comparisons and arithmetic', () => {
+  assert.equal(runScalar('lt(1, 2)'), true)
+  assert.equal(runScalar('lte(2, 2)'), true)
+  assert.equal(runScalar('gt(1, 2)'), false)
+  assert.equal(runScalar('gte(2, 3)'), false)
+  assert.equal(runScalar('add(2, 3)'), 5)
+  assert.equal(runScalar('sub(2, 3)'), -1)
+  assert.equal(runScalar('mul(4, -1)'), -4)
+})
+
+test('scalar not, and, or', () => {
+  assert.equal(runScalar('not(false)'), true)
+  assert.equal(runScalar('not(1)'), false)
+  assert.equal(runScalar('and(true, 1, "x")'), true)
+  assert.equal(runScalar('and(true, 0)'), false)
+  assert.equal(runScalar('or(false, 0)'), false)
+  assert.equal(runScalar('or(false, 3)'), true)
+})
+
+test('and / or / if are lazy: the branch not taken never runs', () => {
+  // fizzle() would end the whole effect if it were evaluated.
+  const e = scalarEngine()
+  assert.equal(e.runEffect('and(false, fizzle())', 'p1').fizzled, undefined)
+  assert.equal(e.runEffect('or(true, fizzle())', 'p1').value, true)
+  assert.equal(e.runEffect('if(true, 1, fizzle())', 'p1').value, 1)
+  assert.equal(e.runEffect('if(false, fizzle(), 2)', 'p1').value, 2)
+  assert.equal(e.runEffect('if(false, 1)', 'p1').value, false)
+  assert.equal(e.runEffect('and(true, fizzle())', 'p1').fizzled, true)
+})
+
+test('checker accepts the operators', () => {
+  for (const src of ['lte(add(1, 2), 3)', 'if(not(false), gain(p1, x, 1), gain(p1, x, mul(2, -1)))']) {
+    assert.deepEqual(checkEffect(parseExpression(src)), [], src)
+  }
+})

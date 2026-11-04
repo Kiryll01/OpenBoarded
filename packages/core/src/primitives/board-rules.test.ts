@@ -25,7 +25,7 @@ entities:
       cost: { gold: 1, wood: 1 }
       placement: >
         and(not(occupied(at, road)),
-            ifelse(anchor,
+            if(anchor,
               any(adjacentVertices(at), v => eq(v, anchor)),
               any(adjacentVertices(at), v => or(eq(ownerAt(v, hut), owner),
                 any(adjacentEdges(v), e => eq(ownerAt(e, road), owner))))))
@@ -61,11 +61,11 @@ test('logic and list helpers', () => {
   assert.equal(val(engine, 'and(gte(3, 3), gt(4, 3), lt(1, 2))'), true)
   assert.equal(val(engine, 'or(lte(5, 4), ne(1, 2))'), true)
   assert.equal(val(engine, 'not(eq(1, 2))'), true)
-  assert.equal(val(engine, 'ifelse(gt(1, 2), 10, 20)'), 20)
+  assert.equal(val(engine, 'if(gt(1, 2), 10, 20)'), 20)
   assert.deepEqual(val(engine, 'concat(range(2), reversed(range(3)))'), [0, 1, 2, 1, 0])
   assert.deepEqual(val(engine, 'map(range(3), n => mul(n, n))'), [0, 1, 4])
   assert.equal(val(engine, 'first(pair(7, 8))'), 7)
-  assert.deepEqual(val(engine, 'players()'), ['a', 'b'])
+  assert.deepEqual((val(engine, 'players()') as Array<{ id: string }>).map((p) => p.id), ['a', 'b'])
   const shuffled = val(engine, 'shuffled(range(10))') as number[]
   assert.deepEqual([...shuffled].sort((x, y) => x - y), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
 })

@@ -4,7 +4,7 @@
  *   - chaining triggers (`chain:`), `on:` without the `custom:` prefix,
  *     `fire_trigger(name, key: value)` payloads
  *   - `repeat:` steps, `rules.x` in expressions
- *   - kit primitives (and/or/not/gt.., seats, owned, where, contents, prop,
+ *   - kit primitives (and/or/not/gt.., players, owned_by, where, contents, prop,
  *     populate, log) and `pay(..., only:)`
  */
 
@@ -314,22 +314,22 @@ test('logic and comparisons', () => {
   assert.equal(run(engine, 'not(eq(1, 1))'), false)
 })
 
-test('seats, owned, where, first, contents, owned_space, round', () => {
+test('players, owned_by, where, first, contents, zone, round', () => {
   const engine = engineFor(KIT)
   engine.addEntity({ id: 'pawn_a', type: 'pawn', tags: [], props: {}, space: 'x', owner: 'a' })
   engine.addEntity({ id: 'pawn_b', type: 'pawn', tags: [], props: {}, space: 'y', owner: 'b' })
   engine.addEntity(card('c1', 'hand:a', { city: 'x' }, 'a'))
-  assert.deepEqual(run(engine, 'seats()'), ['a', 'b'])
-  assert.deepEqual((run(engine, 'owned(pawn)') as Entity[]).map((e) => e.id), ['pawn_a'])
-  assert.deepEqual((run(engine, 'owned(pawn, b)') as Entity[]).map((e) => e.id), ['pawn_b'])
+  assert.deepEqual((run(engine, 'players()') as Array<{ id: string }>).map((p) => p.id), ['a', 'b'])
+  assert.deepEqual((run(engine, 'owned_by(a, pawn)') as Entity[]).map((e) => e.id), ['pawn_a'])
+  assert.deepEqual((run(engine, 'owned_by(b, pawn)') as Entity[]).map((e) => e.id), ['pawn_b'])
   assert.equal(run(engine, 'where(pawn)'), 'x')
   assert.equal(run(engine, 'where(pawn, b)'), 'y')
   assert.equal(run(engine, 'where(ship)'), null)
-  assert.equal((run(engine, 'first(owned(pawn, b))') as Entity).id, 'pawn_b')
-  assert.equal(run(engine, 'first(owned(ship))'), null)
-  assert.equal(run(engine, 'owned_space(hand, b)'), 'hand:b')
-  assert.deepEqual((run(engine, 'contents(owned_space(hand, a))') as Entity[]).map((e) => e.id), ['c1'])
-  assert.deepEqual(run(engine, 'contents(owned_space(hand, b))'), [])
+  assert.equal((run(engine, 'first(owned_by(b, pawn))') as Entity).id, 'pawn_b')
+  assert.equal(run(engine, 'first(owned_by(a, ship))'), null)
+  assert.equal(run(engine, 'zone(hand, b)'), 'hand:b')
+  assert.deepEqual((run(engine, 'contents(zone(hand, a))') as Entity[]).map((e) => e.id), ['c1'])
+  assert.deepEqual(run(engine, 'contents(zone(hand, b))'), [])
   assert.equal(run(engine, 'round()'), 1)
 })
 
@@ -344,7 +344,7 @@ test('prop reads entity props, board node data and a fallback', () => {
   assert.equal(run(engine, 'prop(c1, missing, 0)'), 0)
 })
 
-test('populate_into spawns table rows, copies and owners; log adds a game-log line', () => {
+test('populate spawns table rows, copies and owners; log adds a game-log line', () => {
   const definition = load(KIT)
   definition.entityTemplates.push(
     { id: 'red_token', type: 'token', tags: ['t'], copies: 2, props: { color: 'red' } },
@@ -353,18 +353,18 @@ test('populate_into spawns table rows, copies and owners; log adds a game-log li
   )
   const engine = createEngine(definition)
   engine.startGame(SEATS.map((s) => ({ id: s.id, name: s.name })), 'pop')
-  assert.equal(run(engine, 'populate_into(bag, token)'), 3)
+  assert.equal(run(engine, 'populate(token, bag)'), 3)
   assert.deepEqual(engine.getState().spaces.get('bag')?.entities, ['red_token#1', 'red_token#2', 'blue_token'])
   assert.equal(engine.getState().entities.get('red_token#1')?.props['color'], 'red')
-  run(engine, 'populate_into(x, tile, owner: b)')
+  run(engine, 'populate(tile, x, owner: b)')
   const owned = engine.getState().entities.get('tile:b')
   assert.equal(owned?.space, 'x')
   assert.equal(owned?.owner, 'b')
-  assert.throws(() => engine.runEffect('populate_into(bag, nothing)', 'a'), /unknown entity type/)
+  assert.throws(() => engine.runEffect('populate(nothing, bag)', 'a'), /unknown entity type/)
 
   const result = engine.runEffect("log('{} meets {} at {}', a, b, x)", 'a')
-  assert.equal(result.value, 'a meets b at x')
-  assert.ok(result.events.some((e) => e.type === 'custom:log' && e.payload['text'] === 'a meets b at x'))
+  assert.equal(result.value, 'Ann meets Bo at x')
+  assert.ok(result.events.some((e) => e.type === 'custom:log' && e.payload['text'] === 'Ann meets Bo at x'))
 })
 
 test('pay(only:) skips groups that are not allowed', () => {
@@ -375,11 +375,11 @@ test('pay(only:) skips groups that are not allowed', () => {
   engine.addEntity({ id: 'blue', type: 'disease', tags: [], props: {}, space: 'diseases', owner: null })
 
   // Both colors are payable, so an unrestricted pay asks which one.
-  const asked = engine.runEffect('pay(3, owned_space(hand, a), matching: color, to: discard)', 'a')
+  const asked = engine.runEffect('pay(3, zone(hand, a), matching: color, to: discard)', 'a')
   assert.deepEqual(asked.pendingDecision?.options?.map((o) => o.value).sort(), ['blue', 'red'])
 
   // `only` names the allowed values (entities count by id): no question, blue is paid.
-  const paid = run(engine, 'pay(3, owned_space(hand, a), matching: color, to: discard, only: contents(diseases))')
+  const paid = run(engine, 'pay(3, zone(hand, a), matching: color, to: discard, only: contents(diseases))')
   assert.deepEqual(paid, ['k3', 'k4', 'k5'])
   assert.equal(engine.getState().spaces.get('discard')?.entities.length, 3)
 })
