@@ -237,7 +237,8 @@ Level 3 is **first-class**, not a failure state. The constraints are: engine and
 | Constraints (e.g. kill-only win level) | **Done** |
 | Flow interpreter (phases → turns → steps, options, subflows, turn order, skip/reverse/last-round) | **Done** — tic-tac-toe runs fully on it; hue-clash runs on it; dungeon's four turn steps run on it in tests |
 | Dungeon CLI play path | Still the TypeScript `DungeonGame` (`GeneratorGame`); migration to YAML flow is Phase D |
-| Windows (MTG-style stack) and deals in the interpreter | Specified in dungeon's `game.yaml`; **not yet executed** by the engine (dungeon implements them in TS) |
+| Windows (MTG-style stack) in the interpreter | Done (`windows/`, `FlowGame`): `open_window(name)`, LIFO frames, all-pass close, pass-reset, nesting |
+| Deals in the interpreter | Specified in dungeon's `game.yaml`; **not yet executed** by the engine (dungeon implements them in TS) |
 | Sandboxed script execution (`node:vm`) | Implemented in `runPackScripts`; the CLI currently imports pack entry scripts directly |
 | `check` / `play` / `sim` CLI | **Done** |
 | Catalog, `openboarded install`, checksums | Not started (Phase E) |

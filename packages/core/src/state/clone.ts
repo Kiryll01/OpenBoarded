@@ -52,6 +52,7 @@ export function cloneState(state: GameState): GameState {
     openWindows: state.openWindows.map((w) => ({
       ...w,
       passedPlayers: [...w.passedPlayers],
+      eligible: [...w.eligible],
     })),
     activeDeals: state.activeDeals.map((d) => ({ ...d })),
     log: [...state.log],
