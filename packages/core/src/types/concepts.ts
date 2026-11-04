@@ -320,12 +320,44 @@ export interface Board {
 
 export interface Storyteller {
   id: string
+  /** Display name for logs. Defaults to `id`. */
+  name?: string
+  /**
+   * How the storyteller answers decisions its own effects raise (`choose`, …).
+   * It is never seated, so it never waits on a human or a bot.
+   */
+  policy: StorytellerPolicy
   // Trigger flows this actor runs. `npc` is an accepted alias in YAML.
   flows: StorytellerFlow[]
 }
 
+export type StorytellerPolicy =
+  | { kind: 'random' }
+  | {
+      kind: 'scripted'
+      /** Answers consumed in order (option value or label, or a raw value). */
+      script: unknown[]
+      /** What to do once the script runs out. */
+      fallback: 'first' | 'random'
+    }
+
 export interface StorytellerFlow {
-  on: string                  // event name
-  chance: number              // 0–100, or a weighted table in YAML
+  /**
+   * Event or flow boundary to listen for: `round_started`, `round_ended`,
+   * `turn_started`, `turn_ended`, `phase_started` (aliases: `round_start`,
+   * `player_turn_end`, …), or any engine event / `custom:` event name.
+   */
+  on: string
+  chance: number              // 0–100
+  /** Extra gate, evaluated with the storyteller as actor. */
+  when: Expression | null
+  /** Run when the flow fires. Null when `table` is used instead. */
+  do: Effect | null
+  /** Weighted alternatives: one entry is picked per firing. */
+  table?: StorytellerTableEntry[]
+}
+
+export interface StorytellerTableEntry {
+  weight: number
   do: Effect
 }

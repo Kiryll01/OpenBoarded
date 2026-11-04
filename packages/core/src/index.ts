@@ -28,6 +28,8 @@ export type {
   Trigger,
   Board,
   Storyteller,
+  StorytellerFlow,
+  StorytellerPolicy,
 } from './types/concepts.js'
 
 export type {
@@ -156,6 +158,8 @@ export { FlowGame, createFlowGame, parseFlowSection, parseSubflowsSection, loadF
 export type { FlowGameOptions } from './flow/index.js'
 
 export { buildPlayerView } from './play/view.js'
+
+export { StorytellerRunner, parseStorytellerSection } from './storyteller/index.js'
 
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'
 export { adjacency, connected, longestPath } from './board/graph.js'

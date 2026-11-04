@@ -19,6 +19,7 @@ import { evalEffect } from '../interpreter/eval.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
 import { parseExpression } from '../parser/index.js'
+import { StorytellerRunner, type FlowBoundary } from '../storyteller/runner.js'
 
 export interface FlowGameOptions {
   definition: GameDefinition
@@ -48,6 +49,8 @@ export class FlowGame implements Playable<PlayerView> {
   private bindings: Record<string, unknown>
   /** Step whose `do` is in flight (engine pause). */
   private activeStep: Step | null = null
+  /** Non-seated storyteller / npc actor (D23); null when the pack declares none. */
+  private storyteller: StorytellerRunner | null = null
 
   constructor(opts: FlowGameOptions) {
     if (opts.players.length < 1) throw new Error('Need at least one player')
@@ -84,6 +87,15 @@ export class FlowGame implements Playable<PlayerView> {
     this.pending = null
     this.activeStep = null
     this.decisionSeq = 0
+    this.storyteller = this.definition.storyteller
+      ? new StorytellerRunner(this.definition.storyteller, {
+          engine: this.engine,
+          seed: this.seed,
+          note: (line) => this.note(line),
+          logResult: (result) => this.logEngineEvents(result),
+          evalExpr: (expr, actor) => this.evalExpr(expr, actor),
+        })
+      : null
     this.initFlowState()
     this.note(`Flow start: ${this.definition.name}`)
     return this.pump()
@@ -176,6 +188,11 @@ export class FlowGame implements Playable<PlayerView> {
         )
       }
 
+      if (this.storyteller?.hasPending()) {
+        this.storyteller.drain()
+        continue
+      }
+
       const state = this.engine.getState()
       if (state.flowState.subflow) {
         const cont = this.runSubflowStep()
@@ -251,6 +268,9 @@ export class FlowGame implements Playable<PlayerView> {
     fs.round = 1
     fs.turn = 1
     this.note(`Phase ${phase.id}; ${this.activePlayerName()}'s turn`)
+    this.fireBoundary('phase_started')
+    this.fireBoundary('round_started')
+    this.fireBoundary('turn_started')
   }
 
   private runStep(step: Step): DriveResult | null {
@@ -361,14 +381,15 @@ export class FlowGame implements Playable<PlayerView> {
   }
 
   private advanceTurn(): void {
-    const fs = this.engine.getState().flowState
-    if (fs.remainingTurns !== undefined) {
-      if (fs.remainingTurns <= 0) {
-        this.note('Last-round countdown finished')
-        this.runEffect(parseExpression('end_game(null)'))
-        return
-      }
-      fs.remainingTurns -= 1
+    // Storyteller runs replace the engine's state object, so never hold a
+    // flowState reference across fireBoundary(): re-read it afterwards.
+    this.fireBoundary('turn_ended')
+    if (this.engine.getState().ended) return
+    const remaining = this.engine.getState().flowState.remainingTurns
+    if (remaining !== undefined && remaining <= 0) {
+      this.note('Last-round countdown finished')
+      this.runEffect(parseExpression('end_game(null)'))
+      return
     }
     const statePlayers = this.engine.getState().players
     const activePlayers = this.players.filter((p) => {
@@ -378,21 +399,29 @@ export class FlowGame implements Playable<PlayerView> {
     const n = activePlayers.length
     if (n === 0) return
     const phase = this.currentPhase()
-    let idx = activePlayers.findIndex((p) => p.id === fs.activePlayer)
+    const before = this.engine.getState().flowState
+    let idx = activePlayers.findIndex((p) => p.id === before.activePlayer)
     if (idx < 0) idx = 0
-    const skip = Math.max(0, fs.skips)
-    fs.skips = 0
-    const steps = 1 + skip
-    const dir = fs.direction === 0 ? 1 : fs.direction
+    const steps = 1 + Math.max(0, before.skips)
+    const dir = before.direction === 0 ? 1 : before.direction
     idx = ((idx + dir * steps) % n + n) % n
+    const newRound = (idx === 0 && dir > 0) || (idx === n - 1 && dir < 0)
+    if (newRound) {
+      this.fireBoundary('round_ended')
+      if (this.engine.getState().ended) return
+    }
+    const fs = this.engine.getState().flowState
+    if (fs.remainingTurns !== undefined) fs.remainingTurns -= 1
+    fs.skips = 0
     fs.activePlayer = activePlayers[idx]!.id
     fs.stepIndex = 0
     fs.turn += 1
-    if (idx === 0 && dir > 0) fs.round += 1
-    if (idx === n - 1 && dir < 0) fs.round += 1
+    if (newRound) fs.round += 1
     this.engine.setBinding('current_player', fs.activePlayer)
     this.note(`Turn ${fs.turn}: ${this.activePlayerName()}`)
     void phase
+    if (newRound) this.fireBoundary('round_started')
+    this.fireBoundary('turn_started')
   }
 
   private advancePhase(): void {
@@ -404,6 +433,11 @@ export class FlowGame implements Playable<PlayerView> {
     fs.direction = initialDirection(phase.order)
     fs.stepIndex = 0
     fs.activePlayer = this.players[0]?.id ?? ''
+    this.fireBoundary('phase_started')
+  }
+
+  private fireBoundary(boundary: FlowBoundary): void {
+    this.storyteller?.fire(boundary)
   }
 
   private currentPhase(): Phase | undefined {
@@ -472,6 +506,12 @@ export class FlowGame implements Playable<PlayerView> {
   }
 
   private appendEngineLog(result: EngineResult): void {
+    this.logEngineEvents(result)
+    // A paused run is replayed, so only completed runs feed the storyteller.
+    if (!result.pendingDecision) this.storyteller?.observe(result.events)
+  }
+
+  private logEngineEvents(result: EngineResult): void {
     for (const ev of result.events) {
       if (ev.type === 'game_ended') {
         const winner = ev.payload['winner']

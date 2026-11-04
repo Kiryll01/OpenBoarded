@@ -23,6 +23,7 @@ import {
   COMPILED_ON_PLAY_KEY,
 } from './effects/compile.js'
 import { parseFlowSection, parseSubflowsSection } from './flow/parse.js'
+import { parseStorytellerFromDoc } from './storyteller/parse.js'
 import { ParseError } from './parser/error.js'
 import { parseEffect, parseExpression, yamlToEffect } from './parser/index.js'
 import { loadYamlTable, TableLoadError } from './table/index.js'
@@ -118,6 +119,7 @@ export function loadGameYamlText(
   const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
   const constraints = parseGameConstraints(doc['constraints'], `${file}:constraints`, diagnostics)
   const triggers = parseTriggerList(doc['triggers'], file, diagnostics, 'game')
+  const storyteller = parseStorytellerFromDoc(doc, file, diagnostics)
 
   const gameDir = options.gameDir ?? path.dirname(file)
   const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics)
@@ -142,6 +144,7 @@ export function loadGameYamlText(
     winner,
     constraints,
     triggers,
+    ...(storyteller ? { storyteller } : {}),
   })
 
   return {
