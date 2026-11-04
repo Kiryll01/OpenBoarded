@@ -88,6 +88,7 @@ Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` d
 | `rail-links` | Ticket to Ride-like | Flow interpreter, all rules in `game.yaml` (graph board, `pay`, `connected`, `last_round`, triggers); `scripts/` is a CLI shim only. |
 | `containment` | Pandemic-like (co-op) | **Runs from `game.yaml`** on `FlowGame`: `mode: cooperative`, graph board (cities and edges are YAML), `repeat:` action step, `pay` cure gated by `when`, `give` share, chained outbreak triggers, `win_when`/`lose_when` ending in a shared win/loss. Scripts only load the pack, render the view and carry the bot's walking heuristic. |
 | `settlers-like` | Catan-like | Sketch only (`game.yaml`). |
+| `dominion-like` | Dominion-like (invented names) | **Runs entirely from `game.yaml` + card tables** on `FlowGame`; no pack primitives (`scripts/index.ts` is CLI glue only). Windows host the action and buy phases; bot hints weight buys and plays. |
 
 `examples/` — inside the same sibling `boardsmith-packs/` directory, outside the repo — holds the M0 Rage Potion demo (`npm run demo`), the dungeon playthrough script, and the cross-game survey harness (`npm run survey`, see [CROSS_GAME_SURVEY.md](./CROSS_GAME_SURVEY.md)).
 

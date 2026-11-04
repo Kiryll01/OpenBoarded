@@ -1,6 +1,6 @@
 import type { Entity } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
-import { resolveSpaceDef } from './seat-spaces.js'
+import { ownerOfSpace } from '../spaces.js'
 import { asNumber, asString, isTruthy, valueOf } from './values.js'
 
 /**
@@ -142,7 +142,7 @@ export function registerCostPrimitives(): void {
 
       const paidIds = chosen.entities.map((e) => e.id)
       // Paid cards leave their payer: owner follows the destination space.
-      const owner = discardId ? (resolveSpaceDef(ctx.definition.spaceDefinitions, discardId)?.owner ?? null) : null
+      const owner = discardId ? (ownerOfSpace(ctx.definition.spaceDefinitions, discardId) ?? null) : null
 
       for (const id of paidIds) {
         if (discardId) {

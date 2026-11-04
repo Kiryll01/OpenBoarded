@@ -171,11 +171,11 @@ test('spawn can filter templates with a predicate and strips compiled effects', 
 
 test('resolveSpace maps hand:alice onto the per-player declaration', () => {
   const def = emptyDefinition({ spaceDefinitions: SPACES })
-  assert.deepEqual(resolveSpace(def, 'hand:alice')?.owner, 'alice')
-  assert.equal(resolveSpace(def, 'hand:alice')?.def.visibility, 'owner')
-  assert.equal(resolveSpace(def, 'deck')?.owner, null)
-  assert.equal(resolveSpace(def, 'deck:alice'), undefined)
-  assert.equal(resolveSpace(def, 'nowhere'), undefined)
+  assert.deepEqual(resolveSpace(def.spaceDefinitions, 'hand:alice')?.owner, 'alice')
+  assert.equal(resolveSpace(def.spaceDefinitions, 'hand:alice')?.def.visibility, 'owner')
+  assert.equal(resolveSpace(def.spaceDefinitions, 'deck')?.owner, null)
+  assert.equal(resolveSpace(def.spaceDefinitions, 'deck:alice')?.owner, null) // a keyed pile of a shared space
+  assert.equal(resolveSpace(def.spaceDefinitions, 'nowhere'), undefined)
 })
 
 test('views redact other seats per-player spaces by their declared visibility', () => {
@@ -215,7 +215,7 @@ test('declared capacity: draw stops when full, move into a full space throws', (
   run(engine, "spawn(deck, 'card')")
   run(engine, 'draw(deck, seat(hand, alice), 5)')
   assert.equal(engine.getState().spaces.get('hand:alice')!.entities.length, 2, 'hand holds two')
-  assert.equal(spaceHasRoom(emptyDefinition({ spaceDefinitions: SPACES }), engine.getState(), 'hand:alice'), false)
+  assert.equal(spaceHasRoom(SPACES, engine.getState(), 'hand:alice'), false)
   assert.equal(engine.getState().spaces.get('deck')!.entities.length, 4)
 
   assert.throws(() => run(engine, 'move(first(contents(deck)), seat(hand, alice))'), /full/)

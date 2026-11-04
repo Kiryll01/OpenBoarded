@@ -17,7 +17,7 @@
 
 import type { Entity } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveDef } from './registry.js'
-import { seatSpaceId } from './seat-spaces.js'
+import { zoneId as seatSpaceId } from '../spaces.js'
 import { asNumber, asString } from './values.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }

@@ -16,7 +16,7 @@
 
 import type { EffectNode, Entity } from '../types/concepts.js'
 import type { EntityTemplate } from '../types/state.js'
-import { seatSpaceId } from '../spaces.js'
+import { zoneId as seatSpaceId } from '../spaces.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
 import { parseSeatStatus, seatsWithStatus } from './game-ops.js'
 import { asString, evalOverItem, isTruthy } from './values.js'

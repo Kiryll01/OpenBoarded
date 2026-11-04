@@ -7,6 +7,7 @@
 import { registerEventStrategy } from '../events/apply.js'
 import { definePrimitive, getPrimitive } from '../primitives/registry.js'
 import { asNumber, asString } from '../primitives/values.js'
+import { normalizeWinner } from '../end-condition/evaluate.js'
 import '../primitives/builtins.js'
 
 let turnOrderEventsRegistered = false
@@ -80,7 +81,9 @@ export function registerFlowPrimitives(): void {
         const winner =
           raw === undefined || raw === null || raw === false
             ? null
-            : asString(raw)
+            : Array.isArray(raw)
+              ? normalizeWinner(raw)
+              : asString(raw)
         ctx.emit({
           type: 'game_ended',
           payload: { winner },
