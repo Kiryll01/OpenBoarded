@@ -2,8 +2,8 @@
 /**
  * Batch bot simulation of a game pack.
  *
- *   npm run sim -- ../boardsmith-packs/games/tic-tac-toe --runs 50
- *   npm run sim -- ../boardsmith-packs/games/tic-tac-toe --runs 100 --seed myseed
+ *   npm run sim -- packs/games/tic-tac-toe --runs 50
+ *   npm run sim -- packs/games/tic-tac-toe --runs 100 --seed myseed
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -55,7 +55,7 @@ function packDirFromArgs(): string {
   const fromCwd = path.resolve('games/tic-tac-toe')
   if (existsSync(path.join(fromCwd, 'pack.yaml'))) return fromCwd
   const here = path.dirname(fileURLToPath(import.meta.url))
-  return path.resolve(here, '../../../../boardsmith-packs/games/tic-tac-toe')
+  return path.resolve(here, '../../../packs/games/tic-tac-toe')
 }
 
 async function loadScript(scriptPath: string): Promise<PackScript> {

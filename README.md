@@ -35,14 +35,14 @@ Requires Node.js ≥ 20. The engine repo expects packs and examples in a sibling
 npm install
 
 # Play a pack in the terminal (arrow keys + Enter)
-npm run play -- ../boardsmith-packs/games/dungeon-crawl-like
-npm run play -- ../boardsmith-packs/games/dungeon-crawl-like --auto --seed demo   # bots play too
+npm run play -- packs/games/dungeon-crawl-like
+npm run play -- packs/games/dungeon-crawl-like --auto --seed demo   # bots play too
 
 # Validate a pack without playing it
-npm run check -- ../boardsmith-packs/games/tic-tac-toe
+npm run check -- packs/games/tic-tac-toe
 
 # Batch bot simulations with a winner histogram
-npm run sim -- ../boardsmith-packs/games/tic-tac-toe --runs 1000
+npm run sim -- packs/games/tic-tac-toe --runs 1000
 
 # Seeded bot playthroughs of all six packs
 npm run survey
@@ -133,7 +133,7 @@ directory:
 How the wiring works across the boundary:
 
 - **At runtime**, `tsx` picks up the repo-root `tsconfig.json`, whose `paths` map `@boardsmith/core` to `packages/core/src` — this is how pack scripts outside the repo import the engine.
-- **At typecheck time**, `../boardsmith-packs/games/tsconfig.json` and `../boardsmith-packs/examples/tsconfig.json` carry the same `paths` mapping (plus `typeRoots` back into the repo's `@types`), so `npm run typecheck` covers engine and content in one run.
+- **At typecheck time**, `packs/games/tsconfig.json` and `packs/examples/tsconfig.json` carry the same `paths` mapping (plus `typeRoots` back into the repo's `@types`), so `npm run typecheck` covers engine and content in one run.
 - Packs have no `node_modules` and no install step; they are content the engine loads.
 
 If you move the repo, keep `boardsmith/` and `boardsmith-packs/` as siblings (or adjust the `paths` mappings and the `../boardsmith-packs` prefixes in `package.json` scripts).

@@ -2,7 +2,7 @@
 /**
  * Validate a game pack and report diagnostics.
  *
- *   npm run check -- ../boardsmith-packs/games/tic-tac-toe
+ *   npm run check -- packs/games/tic-tac-toe
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +16,7 @@ function packDirFromArgs(): string {
     if (!a.startsWith('--')) return path.resolve(a)
   }
   const here = path.dirname(fileURLToPath(import.meta.url))
-  const fallback = path.resolve(here, '../../../../boardsmith-packs/games/tic-tac-toe')
+  const fallback = path.resolve(here, '../../../packs/games/tic-tac-toe')
   if (existsSync(fallback)) return fallback
   console.error('Usage: openboarded check <pack-directory>')
   process.exit(1)

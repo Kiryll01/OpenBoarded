@@ -3,7 +3,7 @@
  * Play a game pack in the terminal.
  *
  *   npm run play
- *   npm run play -- ../boardsmith-packs/games/dungeon-crawl-like --seed demo --win-level 4
+ *   npm run play -- packs/games/dungeon-crawl-like --seed demo --win-level 4
  *   npm run play -- --auto
  */
 import { existsSync } from 'node:fs'
@@ -62,7 +62,7 @@ function packDirFromArgs(): string {
   const fromCwd = path.resolve('games/dungeon-crawl-like')
   if (existsSync(path.join(fromCwd, 'pack.yaml'))) return fromCwd
   const here = path.dirname(fileURLToPath(import.meta.url))
-  return path.resolve(here, '../../../../boardsmith-packs/games/dungeon-crawl-like')
+  return path.resolve(here, '../../../packs/games/dungeon-crawl-like')
 }
 
 async function loadRuntime(scriptPath: string): Promise<PackRuntime> {

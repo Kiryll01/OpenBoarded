@@ -28,7 +28,7 @@ OpenBoarded is the rules brain for tabletop games. An author describes a game as
 |---|---|---|---|
 | **Engine** | `packages/core` | Interpreter, primitives, events, RNG, views, pack loader, flow runner, sandbox | Genre rules, card lists, "Warrior", dungeon scoring |
 | **Client** | `packages/cli` | How a human or bot *answers* decisions; terminal rendering | Game logic |
-| **Pack** | `../boardsmith-packs/games/<id>/` (sibling of the repo) | Manifest, rules YAML, card data, optional scripts, bot/view hints | Forks of the engine |
+| **Pack** | `packs/games/<id>/` (sibling of the repo) | Manifest, rules YAML, card data, optional scripts, bot/view hints | Forks of the engine |
 
 The rule that keeps the architecture honest: **nothing named after a genre belongs under `packages/`.** A reusable *mechanic* (decks, dice, graph connectivity) becomes an engine primitive; a one-game quirk becomes a pack script. See [D25](../DECISIONS.md#d25--engine-vs-game-packs) and [D27](../DECISIONS.md#d27--what-belongs-in-packages).
 
@@ -77,7 +77,7 @@ The rule that keeps the architecture honest: **nothing named after a genre belon
 
 ### `games/` — the packs (content, not code packages)
 
-Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` directory next to the repo checkout. The separation is physical, not just a policy: the engine repo contains only `packages/` and docs. At runtime, pack scripts resolve `@boardsmith/core` through the `paths` mapping in the repo-root `tsconfig.json` (picked up by `tsx`); at typecheck time, `../boardsmith-packs/games/tsconfig.json` carries its own mapping back into the engine source. Packs have no `node_modules` and no install step.
+Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` directory next to the repo checkout. The separation is physical, not just a policy: the engine repo contains only `packages/` and docs. At runtime, pack scripts resolve `@boardsmith/core` through the `paths` mapping in the repo-root `tsconfig.json` (picked up by `tsx`); at typecheck time, `packs/games/tsconfig.json` carries its own mapping back into the engine source. Packs have no `node_modules` and no install step.
 
 | Pack | Inspired by | How it runs today |
 |---|---|---|

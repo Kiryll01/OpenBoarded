@@ -1,6 +1,6 @@
 # Project Plan
 
-> Status: Pack-shaped. Core loads `pack.yaml`; packs live in the sibling `../boardsmith-packs/games/` directory **outside this repo** (examples in `../boardsmith-packs/examples/`). The **flow interpreter exists** (`FlowGame`): tic-tac-toe and hue-clash run end-to-end from `game.yaml`, and dungeon's turn steps run on it in tests. Windows (LIFO stack) are interpreted; deals are not yet; dungeon's CLI play path is still Level 3 scripts. No genre packages.
+> Status: Pack-shaped. Core loads `pack.yaml`; packs live in the sibling `packs/games/` directory **outside this repo** (examples in `packs/examples/`). The **flow interpreter exists** (`FlowGame`): tic-tac-toe and hue-clash run end-to-end from `game.yaml`, and dungeon's turn steps run on it in tests. Windows (LIFO stack) are interpreted; deals are not yet; dungeon's CLI play path is still Level 3 scripts. No genre packages.
 > Last updated: 2026-11-04
 >
 > Survey: five extra packs (tic-tac-toe, hue-clash, court-whisper, rail-links, containment) were playtested to rank core primitives. See [docs/CROSS_GAME_SURVEY.md](./docs/CROSS_GAME_SURVEY.md).

@@ -10,14 +10,14 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces && npm run test:packs",
-    "test:packs": "tsx --test ../boardsmith-packs/games/*/scripts/*.test.ts ../boardsmith-packs/examples/cross_game_playthroughs.test.ts",
-    "typecheck": "npm run typecheck --workspaces && tsc -p ../boardsmith-packs/games/tsconfig.json && tsc -p ../boardsmith-packs/examples/tsconfig.json",
-    "demo": "tsx ../boardsmith-packs/examples/rage_potion_demo.ts",
+    "test:packs": "tsx --test packs/games/*/scripts/*.test.ts packs/examples/cross_game_playthroughs.test.ts",
+    "typecheck": "npm run typecheck --workspaces && tsc -p packs/games/tsconfig.json && tsc -p packs/examples/tsconfig.json",
+    "demo": "tsx packs/examples/rage_potion_demo.ts",
     "play": "tsx packages/cli/src/play.ts",
     "check": "tsx packages/cli/src/check.ts",
     "sim": "tsx packages/cli/src/sim.ts",
-    "playthrough": "tsx ../boardsmith-packs/examples/dungeon_playthrough.ts",
-    "survey": "tsx ../boardsmith-packs/examples/cross_game_playthroughs.ts"
+    "playthrough": "tsx packs/examples/dungeon_playthrough.ts",
+    "survey": "tsx packs/examples/cross_game_playthroughs.ts"
   },
   "dependencies": {
     "@boardsmith/core": "*",
