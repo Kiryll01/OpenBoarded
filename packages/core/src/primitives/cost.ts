@@ -1,6 +1,6 @@
 import type { Entity } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
-import { asNumber, asString } from './values.js'
+import { asList, asNumber, asString, valueOf } from './values.js'
 
 /**
  * pay(n, from, matching, wilds?, to?)
@@ -11,6 +11,8 @@ import { asNumber, asString } from './values.js'
  * - Fizzles if no valid n-card group exists.
  * - Pays automatically when exactly one valid group exists.
  * - Asks the player to choose a color group when multiple valid groups exist.
+ * - `only` (optional list of values, or entities whose ids are the values)
+ *   restricts which groups may be paid: `pay(3, hand, matching: color, only: uncured)`.
  * - Emits `custom:cost_paid` after moving the cards to `to` (or first pile space found).
  */
 export function registerCostPrimitives(): void {
@@ -24,6 +26,7 @@ export function registerCostPrimitives(): void {
       matching: { type: { kind: 'string' } },
       wilds: { type: { kind: 'string' }, optional: true },
       to: { type: { kind: 'space' }, optional: true },
+      only: { type: { kind: 'list', of: { kind: 'any' } }, optional: true },
     },
     returns: { kind: 'any' },
     isPausePoint: true,
@@ -32,6 +35,10 @@ export function registerCostPrimitives(): void {
       const fromSpace = asString(args['from'])
       const matchingKey = asString(args['matching'])
       const wildsTag = args['wilds'] !== undefined ? asString(args['wilds']) : null
+      const only =
+        args['only'] === undefined
+          ? null
+          : new Set(asList(args['only']).map((v) => asString(valueOf(v))))
 
       const spaceState = ctx.state.spaces.get(fromSpace)
       const entityIds = spaceState?.entities ?? []
@@ -58,6 +65,7 @@ export function registerCostPrimitives(): void {
       const validGroups: { label: string; value: string; entities: Entity[] }[] = []
 
       for (const [colorValue, colorCards] of byValue) {
+        if (only && !only.has(colorValue)) continue
         const needed = n - colorCards.length
         if (needed > wilds.length) continue
         const group = [
@@ -70,7 +78,7 @@ export function registerCostPrimitives(): void {
       }
 
       // Wilds-only group (only needed when no typed group was found).
-      if (validGroups.length === 0 && wilds.length >= n) {
+      if (validGroups.length === 0 && wilds.length >= n && (!only || only.has('wild'))) {
         validGroups.push({ label: 'wild', value: 'wild', entities: wilds.slice(0, n) })
       }
 

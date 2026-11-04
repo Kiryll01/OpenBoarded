@@ -40,6 +40,9 @@ export function cloneState(state: GameState): GameState {
       ...(state.flowState.remainingTurns !== undefined
         ? { remainingTurns: state.flowState.remainingTurns }
         : {}),
+      ...(state.flowState.stepRepeat !== undefined
+        ? { stepRepeat: state.flowState.stepRepeat }
+        : {}),
       subflow: state.flowState.subflow === null
         ? null
         : {

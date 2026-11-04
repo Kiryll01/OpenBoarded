@@ -136,7 +136,11 @@ function parseStep(
     doEffect = parseEffectNode(o['do'], `${at}.do`, diagnostics)
   }
   const options = parseOptions(o['options'], `${at}.options`, diagnostics)
-  return { id, type, when, do: doEffect, options }
+  const step: Step = { id, type, when, do: doEffect, options }
+  if (o['repeat'] !== undefined) {
+    step.repeat = parseLoose(o['repeat'], `${at}.repeat`, diagnostics)
+  }
+  return step
 }
 
 function parseOptions(

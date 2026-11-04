@@ -329,7 +329,7 @@ export class FlowGame implements Playable<PlayerView> {
     this.engine.setBinding('current_player', actor)
 
     if (step.when && !this.isTruthy(this.evalExpr(step.when, actor))) {
-      this.finishStep(step)
+      this.finishStep(step, true)
       return null
     }
 
@@ -344,7 +344,7 @@ export class FlowGame implements Playable<PlayerView> {
       })
       const legal = candidates.filter((c) => !c.disabled).map((c) => c.action)
       if (legal.length === 0) {
-        this.finishStep(step)
+        this.finishStep(step, true)
         return null
       }
       if (legal.length === 1 && step.do === null) {
@@ -489,8 +489,11 @@ export class FlowGame implements Playable<PlayerView> {
     return cont
   }
 
-  private finishStep(step: Step): void {
-    void step
+  /**
+   * Advance past `step`. A `repeat:` step stays put until it has run that many
+   * times; `done` (the step was skipped or had nothing legal) ends it at once.
+   */
+  private finishStep(step: Step, done = false): void {
     const fs = this.engine.getState().flowState
     if (fs.subflow) {
       fs.subflow.stepIndex += 1
@@ -500,6 +503,15 @@ export class FlowGame implements Playable<PlayerView> {
       }
       return
     }
+    if (step.repeat && !done) {
+      const total = Number(this.evalExpr(step.repeat, fs.activePlayer, 1))
+      const ran = (fs.stepRepeat ?? 0) + 1
+      if (Number.isFinite(total) && ran < Math.floor(total)) {
+        fs.stepRepeat = ran
+        return
+      }
+    }
+    delete fs.stepRepeat
     fs.stepIndex += 1
   }
 
@@ -650,11 +662,19 @@ export class FlowGame implements Playable<PlayerView> {
 
   private logEngineEvents(result: EngineResult): void {
     for (const ev of result.events) {
+      // A paused run is replayed on the answer, so only completed runs log text.
+      if (ev.type === 'custom:log' && !result.pendingDecision) {
+        this.note(String(ev.payload['text'] ?? ''))
+      }
       if (ev.type === 'game_ended') {
         const winner = ev.payload['winner']
-        if (typeof winner === 'string' && winner) {
+        if (winner === 'all' || (isRecord(winner) && winner['kind'] === 'all')) {
+          this.note('All players win.')
+        } else if (typeof winner === 'string' && winner) {
           const name = this.players.find((p) => p.id === winner)?.name ?? winner
           this.note(`${name} wins.`)
+        } else if (this.definition.mode === 'cooperative') {
+          this.note('All players lose.')
         } else {
           this.note('Draw.')
         }
@@ -700,6 +720,10 @@ function windowActionEffect(action: Action): Effect | null {
 function initialDirection(order: Phase['order']): number {
   if (order === 'counter_clockwise') return -1
   return 1
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null
 }
 
 function isAnswer(v: unknown): v is DecisionAnswer {

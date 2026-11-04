@@ -68,6 +68,11 @@ export interface SandboxSpec {
   board?: import('./types/concepts.js').Board
 }
 
+/** `on: outbreak` listens for `custom:outbreak` too (what `fire_trigger(outbreak)` emits). */
+function triggerMatches(on: string, eventType: string): boolean {
+  return on === eventType || `custom:${on}` === eventType
+}
+
 export function createEngine(definition: GameDefinition): Engine {
   return new EngineImpl(definition)
 }
@@ -105,7 +110,8 @@ class EngineImpl implements Engine {
   private _undoPending = false
   private _undoCheckpoint: EffectSnapshot | null = null
   private readonly triggerRegistry = new TriggerRegistry()
-  private readonly firingTriggers = new Set<string>()
+  /** Nested firing depth per trigger id (>0 = running); `chain` triggers may re-enter. */
+  private readonly firingTriggers = new Map<string, number>()
 
   constructor(private readonly definition: GameDefinition) {
     this.rng = new SeededRng('0')
@@ -323,32 +329,40 @@ class EngineImpl implements Engine {
 
   private dispatchTriggers(event: GameEvent, applyFn: () => void): void {
     const insteadTriggers = this.getMatchingTriggers(event, 'instead')
-      .filter((t) => !this.firingTriggers.has(t.id) && this.evalTriggerCondition(t, event))
+      .filter((t) => this.canFire(t) && this.evalTriggerCondition(t, event))
 
     if (insteadTriggers.length > 0) {
-      for (const trigger of insteadTriggers) {
-        this.firingTriggers.add(trigger.id)
-        try {
-          this.runTriggerEffect(trigger, event)
-        } finally {
-          this.firingTriggers.delete(trigger.id)
-        }
-      }
+      for (const trigger of insteadTriggers) this.fireTrigger(trigger, event)
       return
     }
 
     applyFn()
 
     const afterTriggers = this.getMatchingTriggers(event, 'after')
-      .filter((t) => !this.firingTriggers.has(t.id) && this.evalTriggerCondition(t, event))
+      .filter((t) => this.canFire(t) && this.evalTriggerCondition(t, event))
 
-    for (const trigger of afterTriggers) {
-      this.firingTriggers.add(trigger.id)
-      try {
-        this.runTriggerEffect(trigger, event)
-      } finally {
-        this.firingTriggers.delete(trigger.id)
-      }
+    for (const trigger of afterTriggers) this.fireTrigger(trigger, event)
+  }
+
+  /**
+   * Re-entrancy guard (D8): a trigger may not fire while it is running, unless
+   * it declares `chain` — then it may nest up to that many levels, so rules
+   * such as an outbreak that spreads to neighbours are the engine's chain,
+   * not recursion in pack code.
+   */
+  private canFire(trigger: Trigger): boolean {
+    const depth = this.firingTriggers.get(trigger.id) ?? 0
+    return depth === 0 || (trigger.chain !== undefined && depth < trigger.chain)
+  }
+
+  private fireTrigger(trigger: Trigger, event: GameEvent): void {
+    this.firingTriggers.set(trigger.id, (this.firingTriggers.get(trigger.id) ?? 0) + 1)
+    try {
+      this.runTriggerEffect(trigger, event)
+    } finally {
+      const depth = (this.firingTriggers.get(trigger.id) ?? 1) - 1
+      if (depth <= 0) this.firingTriggers.delete(trigger.id)
+      else this.firingTriggers.set(trigger.id, depth)
     }
   }
 
@@ -356,7 +370,7 @@ class EngineImpl implements Engine {
     const results: Trigger[] = []
 
     for (const t of this.triggerRegistry.all()) {
-      if (t.mode !== mode || t.on !== event.type) continue
+      if (t.mode !== mode || !triggerMatches(t.on, event.type)) continue
       const entity = this.state.entities.get(t.source)
       if (entity && isDiscardSpace(entity.space)) continue
       results.push(t)
@@ -367,7 +381,7 @@ class EngineImpl implements Engine {
       const typeDef = this.definition.entityTypes[entity.type]
       if (!typeDef) continue
       for (const tTemplate of typeDef.triggers) {
-        if (tTemplate.mode !== mode || tTemplate.on !== event.type) continue
+        if (tTemplate.mode !== mode || !triggerMatches(tTemplate.on, event.type)) continue
         results.push({ ...tTemplate, id: `${entity.id}:${tTemplate.id}`, source: entity.id })
       }
     }
