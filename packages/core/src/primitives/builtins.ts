@@ -17,6 +17,9 @@ import {
   valueOf,
 } from './values.js'
 import { registerCostPrimitives } from './cost.js'
+import { registerScalarOps } from './scalar-ops.js'
+import { registerStateQueries } from './state-queries.js'
+import { resolveSpaceDef } from './seat-spaces.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -718,9 +721,8 @@ function resolveMany(from: unknown[], picked: unknown): unknown[] {
 }
 
 function spaceOwner(ctx: PrimitiveContext, spaceId: string): string | null | undefined {
-  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
-  if (!def) return undefined
-  return def.owner
+  // `hand:you` is the instance of a per-player space: owned by `you`.
+  return resolveSpaceDef(ctx.definition.spaceDefinitions, spaceId)?.owner
 }
 
 function refillFromOf(ctx: PrimitiveContext, spaceId: string): string | null {
@@ -803,3 +805,5 @@ registerBuiltins()
 registerCostPrimitives()
 registerDealPrimitives()
 registerBoardPrimitives()
+registerScalarOps()
+registerStateQueries()

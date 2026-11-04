@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { emptyDefinition } from '../definition.js'
+import { createEngine } from '../engine.js'
+import type { Space } from '../types/concepts.js'
+import { buildPlayerView } from '../play/view.js'
+import './builtins.js'
+
+function space(id: string, type: Space['type'], extras: Partial<Space> = {}): Space {
+  return { id, type, capacity: 'unlimited', visibility: 'public', accepts: null, owner: null, ...extras }
+}
+
+function start() {
+  const definition = emptyDefinition({
+    spaceDefinitions: [
+      space('deck', 'deck', { visibility: 'hidden' }),
+      space('hand', 'hand', { per: 'player', visibility: 'owner' }),
+      space('pile', 'pile'),
+    ],
+    entityTypes: {
+      card: { type: 'card', tags: [], props: { color: { type: 'string', default: 'plain' } }, actions: [], triggers: [] },
+      marker: { type: 'marker', tags: ['m'], props: {}, actions: [], triggers: [] },
+    },
+    entityTemplates: [
+      { id: 'red', type: 'card', tags: [], copies: 2, props: { color: 'red', name: 'Red' } },
+      { id: 'wild', type: 'card', tags: ['wild'], copies: 1, props: { color: 'wild', name: 'Wild' } },
+    ],
+    ruleDefinitions: [{ id: 'hand_size', default: 2, overrides: [] }],
+  })
+  const engine = createEngine(definition)
+  engine.startGame([{ id: 'ann', name: 'Ann' }, { id: 'ben', name: 'Ben' }], 'queries')
+  return { engine, definition }
+}
+
+test('players, rule, and per-player space ids', () => {
+  const { engine } = start()
+  assert.deepEqual(engine.runEffect('players()', 'ann').value, ['ann', 'ben'])
+  assert.equal(engine.runEffect('rule(hand_size)', 'ann').value, 2)
+  assert.throws(() => engine.runEffect('rule(nope)', 'ann'), /Unknown rule/)
+  assert.equal(engine.runEffect('mine(hand)', 'ben').value, 'hand:ben')
+  assert.equal(engine.runEffect('of(hand, ann)', 'ben').value, 'hand:ann')
+  assert.deepEqual(engine.runEffect('per_player(hand)', 'ann').value, ['hand:ann', 'hand:ben'])
+})
+
+test('populate builds every table row (copies expanded); deal fills per-player hands with owners', () => {
+  const { engine } = start()
+  engine.runEffect('populate(card, deck)', 'ann')
+  assert.deepEqual(engine.getState().spaces.get('deck')?.entities, ['red#1', 'red#2', 'wild'])
+  assert.deepEqual(engine.getState().entities.get('wild')?.tags, ['wild'])
+
+  engine.runEffect('deal(deck, per_player(hand), 1)', 'ann')
+  const state = engine.getState()
+  assert.deepEqual(state.spaces.get('hand:ann')?.entities, ['red#1'])
+  assert.deepEqual(state.spaces.get('hand:ben')?.entities, ['red#2'])
+  assert.equal(state.entities.get('red#2')?.owner, 'ben')
+  assert.equal(engine.runEffect('count(contents(mine(hand)))', 'ben').value, 1)
+  assert.throws(() => engine.runEffect('populate(card, deck)', 'ann'), /already exists/)
+})
+
+test('create makes one entity of a type (with defaults) or from a table row, and owner_of reads it', () => {
+  const { engine } = start()
+  engine.runEffect('create(marker, edge_ab, owner: ann)', 'ann')
+  engine.runEffect('create(card, pile)', 'ann')
+  engine.runEffect('create(wild, pile)', 'ann')
+  const state = engine.getState()
+  assert.equal(state.spaces.get('edge_ab')?.entities.length, 1)
+  assert.equal(engine.runEffect('owner_of(edge_ab)', 'ben').value, 'ann')
+  assert.equal(engine.runEffect('owner_of(pile)', 'ben').value, null)
+  assert.equal(engine.runEffect('owner_of(nowhere)', 'ben').value, null)
+  assert.equal(state.entities.get('card#1')?.props['color'], 'plain')
+  assert.deepEqual(state.entities.get('wild#1')?.tags, ['wild'])
+  assert.throws(() => engine.runEffect('create(ghost, pile)', 'ann'), /unknown entity type/)
+})
+
+test('views redact other seats\' per-player spaces and expose entity owners', () => {
+  const { engine, definition } = start()
+  engine.runEffect('populate(card, deck)', 'ann')
+  engine.runEffect('deal(deck, per_player(hand), 1)', 'ann')
+  engine.runEffect('create(marker, edge_ab, owner: ben)', 'ann')
+  const view = buildPlayerView(engine.getState(), definition, 'ann')
+  assert.equal(view.spaces['hand:ann']?.entities[0]?.revealed, true)
+  assert.equal(view.spaces['hand:ann']?.entities[0]?.props['color'], 'red')
+  assert.equal(view.spaces['hand:ben']?.entities[0]?.revealed, false)
+  assert.deepEqual(view.spaces['hand:ben']?.entities[0]?.props, {})
+  assert.equal(view.spaces['hand:ben']?.entities[0]?.owner, 'ben')
+  assert.equal(view.spaces['deck']?.entities[0]?.revealed, false)
+  assert.equal(view.spaces['edge_ab']?.entities[0]?.owner, 'ben')
+})

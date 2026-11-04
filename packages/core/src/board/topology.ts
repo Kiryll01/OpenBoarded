@@ -48,6 +48,7 @@ export class Topology {
   private readonly tileVertexMap = new Map<string, string[]>()
   private readonly tileEdgeMap = new Map<string, string[]>()
   private readonly edgeEnds = new Map<string, [string, string]>()
+  private readonly edgeData = new Map<string, Record<string, unknown>>()
   private readonly edgeTileMap = new Map<string, string[]>()
   private readonly vertexTileMap = new Map<string, string[]>()
   private readonly vertexEdgeMap = new Map<string, string[]>()
@@ -145,6 +146,12 @@ export class Topology {
     const ends = this.edgeEnds.get(edge)
     if (!ends) throw new Error(`Unknown board edge "${edge}"`)
     return [ends[0], ends[1]]
+  }
+
+  /** Author data on a graph edge (`color`, `length`, ...); empty for edges declared without any. */
+  edgeProps(edge: string): Record<string, unknown> {
+    if (!this.edgeEnds.has(edge)) throw new Error(`Unknown board edge "${edge}"`)
+    return { ...(this.edgeData.get(edge) ?? {}) }
   }
 
   /** Shortest hop count between two spaces of the same kind (BFS); -1 if unreachable. */
@@ -267,7 +274,7 @@ export class Topology {
       vertices.push(id)
     }
 
-    const links: Array<{ id?: string; a: string; b: string }> = [...(board.edges ?? [])]
+    const links: Array<{ id?: string; a: string; b: string; props?: Record<string, unknown> }> = [...(board.edges ?? [])]
     for (const [child, parent] of this.parents) {
       if (!nodeIds.has(parent)) throw new Error(`Board node "${child}" has unknown parent "${parent}"`)
       links.push({ a: parent, b: child })
@@ -279,6 +286,7 @@ export class Topology {
       for (let n = 2; this.edgeEnds.has(id); n++) id = `${link.id ?? `${link.a}-${link.b}`}#${n}`
       edges.push(id)
       this.edgeEnds.set(id, [link.a, link.b])
+      if (link.props) this.edgeData.set(id, link.props)
     }
   }
 }

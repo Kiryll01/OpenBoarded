@@ -259,4 +259,5 @@ export interface SpaceViewEntity {
   revealed: boolean
   props: Record<string, unknown>   // empty if hidden, full if visible
   type: string                     // always revealed (the back of a card shows its type)
+  owner?: string | null            // who holds it (a claimed route marker, a card in a hand)
 }
