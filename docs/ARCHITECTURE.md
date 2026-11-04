@@ -86,6 +86,7 @@ Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` d
 | `rail-links` | Ticket to Ride-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
 | `containment` | Pandemic-like (co-op) | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
 | `settlers-like` | Catan-like | Sketch only (`game.yaml`). |
+| `dominion-like` | Dominion-like (invented names) | **Runs entirely from `game.yaml` + card tables** on `FlowGame`; no pack primitives (`scripts/index.ts` is CLI glue only). Windows host the action and buy phases; bot hints weight buys and plays. |
 
 `examples/` — inside the same sibling `boardsmith-packs/` directory, outside the repo — holds the M0 Rage Potion demo (`npm run demo`), the dungeon playthrough script, and the cross-game survey harness (`npm run survey`, see [CROSS_GAME_SURVEY.md](./CROSS_GAME_SURVEY.md)).
 

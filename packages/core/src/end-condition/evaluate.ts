@@ -67,6 +67,16 @@ export function evaluateEndCondition(ctx: EndConditionCtx): boolean {
 export function normalizeWinner(val: unknown): unknown {
   if (val == null || val === false) return null
   if (typeof val === 'string') return val
+  if (Array.isArray(val)) {
+    // A list of seats (or entities with an id): none = no winner, one = that
+    // seat, several = a shared win (e.g. a tie the rules leave standing).
+    const ids = val
+      .map((v) => (typeof v === 'string' ? v : normalizeWinner(v)))
+      .filter((v): v is string => typeof v === 'string')
+    if (ids.length === 0) return null
+    if (ids.length === 1) return ids[0]
+    return { kind: 'player', ids }
+  }
   if (typeof val === 'object' && val !== null) {
     const o = val as Record<string, unknown>
     if (typeof o['kind'] === 'string') return val

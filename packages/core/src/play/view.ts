@@ -1,5 +1,6 @@
 import type { GameDefinition, GameState, PlayerView, SpaceView } from '../types/state.js'
 import { computeStat } from '../stats.js'
+import { resolveSpace } from '../spaces.js'
 
 /**
  * Builds a per-player redacted view from space visibility declarations.
@@ -17,12 +18,13 @@ export function buildPlayerView(
   const spaces: Record<string, SpaceView> = {}
 
   for (const [id, spaceState] of state.spaces) {
-    const spaceDef = def.spaceDefinitions.find((s) => s.id === id)
-    const visibility = spaceDef?.visibility ?? 'public'
+    // `hand:ada` is Ada's instance of the per-player `hand` space.
+    const found = resolveSpace(def.spaceDefinitions, id)
+    const visibility = found?.def.visibility ?? 'public'
     const hidden =
       opts.revealAll !== true &&
       (visibility === 'hidden' ||
-        (visibility === 'owner' && spaceDef?.owner !== playerId))
+        (visibility === 'owner' && found?.owner !== playerId))
 
     spaces[id] = {
       id,

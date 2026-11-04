@@ -410,7 +410,11 @@ export class FlowGame implements Playable<PlayerView> {
       player: seat,
       kind: 'chooseOne',
       prompt: `${this.playerName(seat)}: ${frame.windowId} window`,
-      options: [...toDecisionOptions(candidates), option(PASS_ACTION_ID, PASS_ACTION_ID)],
+      options: [
+        // Window actions carry bot.weight hints like step options do (D20).
+        ...toDecisionOptions(candidates, (expr) => this.evalExpr(expr, seat, undefined)),
+        option(PASS_ACTION_ID, PASS_ACTION_ID),
+      ],
     }
     this.pending = { kind: 'window', legal, request }
     return this.result(request)
@@ -652,9 +656,13 @@ export class FlowGame implements Playable<PlayerView> {
     for (const ev of result.events) {
       if (ev.type === 'game_ended') {
         const winner = ev.payload['winner']
+        const shared = (winner as { ids?: unknown } | null)?.ids
         if (typeof winner === 'string' && winner) {
           const name = this.players.find((p) => p.id === winner)?.name ?? winner
           this.note(`${name} wins.`)
+        } else if (Array.isArray(shared) && shared.length > 0) {
+          const names = shared.map((id) => this.players.find((p) => p.id === id)?.name ?? String(id))
+          this.note(`${names.join(' & ')} win.`)
         } else {
           this.note('Draw.')
         }

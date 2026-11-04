@@ -4,6 +4,7 @@ import { asEdges, asSpaceId, registerBoardPrimitives } from '../board/primitives
 import { dropInColumn, lineWinner, winningLines } from '../board/grid.js'
 import { evaluateAfterGain } from '../constraints/evaluate.js'
 import type { EffectNode, Modifier } from '../types/concepts.js'
+import type { DecisionOption } from '../types/decisions.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
 import { normalizeWinner } from '../end-condition/evaluate.js'
 import {
@@ -17,6 +18,9 @@ import {
   valueOf,
 } from './values.js'
 import { registerCostPrimitives } from './cost.js'
+import { registerOpsPrimitives } from './ops.js'
+import { registerZonePrimitives } from './zones.js'
+import { ownerOfSpace, refillSource } from '../spaces.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -39,10 +43,11 @@ export function registerBuiltins(): void {
       const entity = ctx.state.entities.get(id)
       if (!entity) throw new Error(`Unknown entity "${id}"`)
       const from = entity.space
-      ctx.emit({
-        type: 'entity_moved',
-        payload: { entity: id, from, to },
-      })
+      const payload: Record<string, unknown> = { entity: id, from, to }
+      // Entering a seat's own space (hand:ada, discard:ada) hands the card to that seat.
+      const owner = ownerOfSpace(ctx.definition.spaceDefinitions, to)
+      if (owner) payload['owner'] = owner
+      ctx.emit({ type: 'entity_moved', payload })
       return ctx.state.entities.get(id)
     },
   })
@@ -110,6 +115,8 @@ export function registerBuiltins(): void {
     params: {
       from: { type: { kind: 'entityList' } },
       prompt: { type: { kind: 'string' }, optional: true },
+      // Bot hint (D20): per-item weight lambda, e.g. weight: c => c.props.priority
+      weight: { type: { kind: 'expr' }, optional: true },
     },
     returns: { kind: 'entity' },
     isPausePoint: true,
@@ -119,15 +126,18 @@ export function registerBuiltins(): void {
       const prompt = args['prompt'] === undefined
         ? 'Choose one'
         : asString(args['prompt'])
+      const weight = args['weight'] as EffectNode | undefined
       const picked = ctx.ask({
         type: 'decision',
         player: ctx.actor,
         kind: 'chooseOne',
         prompt,
-        options: from.map((item) => ({
-          value: valueOf(item),
-          label: labelOf(item),
-        })),
+        options: from.map((item) => {
+          const opt: DecisionOption = { value: valueOf(item), label: labelOf(item) }
+          const w = weight ? optionHint(evalOverItem(ctx, weight, item)) : undefined
+          if (w !== undefined) opt.weight = w
+          return opt
+        }),
       })
       const match = from.find((item) => valueOf(item) === picked)
       return match ?? picked
@@ -667,9 +677,13 @@ export function registerBuiltins(): void {
     run(ctx, args) {
       const ref = asString(args['ref'])
       // Support "entityId.bad_stuff" or "entityId.on_play" dot notation.
+      // A live card (spawned from a table row) applies its row's effect.
       const dotIdx = ref.lastIndexOf('.')
-      const entityId = dotIdx >= 0 ? ref.slice(0, dotIdx) : ref
+      const refId = dotIdx >= 0 ? ref.slice(0, dotIdx) : ref
       const field = dotIdx >= 0 ? ref.slice(dotIdx + 1) : 'effect'
+      const live = ctx.state.entities.get(refId)
+      const rowId = live?.props['template']
+      const entityId = typeof rowId === 'string' ? rowId : refId
 
       const compiledKey =
         field === 'bad_stuff' ? '_compiled_bad_stuff'
@@ -685,6 +699,12 @@ export function registerBuiltins(): void {
       return ctx.eval(effect as EffectNode)
     },
   })
+}
+
+/** A bot hint is a finite, non-negative number; anything else is no hint. */
+function optionHint(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : typeof value === 'boolean' ? Number(value) : NaN
+  return Number.isFinite(n) ? Math.max(0, n) : undefined
 }
 
 function extremeBy(
@@ -718,14 +738,11 @@ function resolveMany(from: unknown[], picked: unknown): unknown[] {
 }
 
 function spaceOwner(ctx: PrimitiveContext, spaceId: string): string | null | undefined {
-  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
-  if (!def) return undefined
-  return def.owner
+  return ownerOfSpace(ctx.definition.spaceDefinitions, spaceId)
 }
 
 function refillFromOf(ctx: PrimitiveContext, spaceId: string): string | null {
-  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
-  return def?.refillFrom ?? null
+  return refillSource(ctx.definition.spaceDefinitions, spaceId)
 }
 
 function fisherYates(ids: string[], randomInt: (min: number, max: number) => number): string[] {
@@ -753,10 +770,12 @@ function recycleSpace(ctx: PrimitiveContext, from: string, to: string): void {
   const source = ctx.state.spaces.get(from)
   const ids = source ? [...source.entities] : []
   if (ids.length === 0) return
+  // A per-player deck keeps its cards with their seat when it refills.
+  const owner = ownerOfSpace(ctx.definition.spaceDefinitions, to) ?? null
   for (const id of ids) {
     ctx.emit({
       type: 'entity_moved',
-      payload: { entity: id, from, to, owner: null },
+      payload: { entity: id, from, to, owner },
     })
   }
   shuffleSpace(ctx, to)
@@ -803,3 +822,5 @@ registerBuiltins()
 registerCostPrimitives()
 registerDealPrimitives()
 registerBoardPrimitives()
+registerOpsPrimitives()
+registerZonePrimitives()
