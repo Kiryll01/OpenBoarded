@@ -17,10 +17,26 @@ export interface Playable<TView = unknown> {
   start(): DriveResult
   submit(answer: DecisionAnswer | unknown): DriveResult
   view(playerId: string): TView
+  /**
+   * Optional richer view for bots (D20): the player's own view plus legal
+   * actions and any pack-declared extras. Never exposes hidden information
+   * unless the pack opts in.
+   */
+  botView?(playerId: string): TView
 }
 
 export interface Controller<TView = unknown, TValue = unknown> {
   decide(view: TView, request: DecisionRequest): TValue | Promise<TValue>
+  /** Ask the game for its richer bot view instead of the plain player view. */
+  richView?: boolean
+}
+
+function viewFor<TView>(
+  game: Playable<TView>,
+  controller: Controller<TView, unknown>,
+  playerId: string,
+): TView {
+  return controller.richView && game.botView ? game.botView(playerId) : game.view(playerId)
 }
 
 export interface DriveHooks<TView = unknown, TValue = unknown> {
@@ -42,7 +58,7 @@ export async function drive<TView, TValue>(
     const request = result.pendingDecision
     const controller = controllers[request.player]
     if (!controller) throw new Error(`No controller for ${request.player}`)
-    const view = game.view(request.player)
+    const view = viewFor(game, controller, request.player)
     const value = await controller.decide(view, request)
     hooks.onDecision?.(view, request, value)
     result = game.submit({
@@ -69,7 +85,7 @@ export function driveSync<TView, TValue>(
     const request = result.pendingDecision
     const controller = controllers[request.player]
     if (!controller) throw new Error(`No controller for ${request.player}`)
-    const view = game.view(request.player)
+    const view = viewFor(game, controller, request.player)
     const value = controller.decide(view, request)
     if (value instanceof Promise) throw new Error('Use drive() for async controllers')
     hooks.onDecision?.(view, request, value)
@@ -96,7 +112,7 @@ export function driveUntil<TView, TValue, TGame extends Playable<TView>>(
     const request = result.pendingDecision
     const controller = controllers[request.player]
     if (!controller) throw new Error(`No controller for ${request.player}`)
-    const view = game.view(request.player)
+    const view = viewFor(game, controller, request.player)
     const value = controller.decide(view, request)
     if (value instanceof Promise) throw new Error('Use drive() for async controllers')
     result = game.submit({
@@ -113,7 +129,14 @@ export function driveUntil<TView, TValue, TGame extends Playable<TView>>(
 }
 
 export class BotController<TView = unknown, TValue = unknown> implements Controller<TView, TValue> {
-  constructor(private readonly decideFn: (view: TView, request: DecisionRequest) => TValue) {}
+  readonly richView: boolean
+
+  constructor(
+    private readonly decideFn: (view: TView, request: DecisionRequest) => TValue,
+    opts: { richView?: boolean } = {},
+  ) {
+    this.richView = opts.richView === true
+  }
 
   decide(view: TView, request: DecisionRequest): TValue {
     return this.decideFn(view, request)

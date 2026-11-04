@@ -11,6 +11,8 @@ export function buildPlayerView(
   state: GameState,
   def: GameDefinition,
   playerId: string,
+  /** `revealAll` skips redaction. Only a pack's `bot.view.reveal_hidden` opt-in uses it (D20). */
+  opts: { revealAll?: boolean } = {},
 ): PlayerView {
   const spaces: Record<string, SpaceView> = {}
 
@@ -18,8 +20,9 @@ export function buildPlayerView(
     const spaceDef = def.spaceDefinitions.find((s) => s.id === id)
     const visibility = spaceDef?.visibility ?? 'public'
     const hidden =
-      visibility === 'hidden' ||
-      (visibility === 'owner' && spaceDef?.owner !== playerId)
+      opts.revealAll !== true &&
+      (visibility === 'hidden' ||
+        (visibility === 'owner' && spaceDef?.owner !== playerId))
 
     spaces[id] = {
       id,

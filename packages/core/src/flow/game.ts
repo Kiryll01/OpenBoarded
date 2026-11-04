@@ -20,6 +20,7 @@ import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
 import { parseExpression } from '../parser/index.js'
 import { StorytellerRunner, type FlowBoundary } from '../storyteller/runner.js'
+import { buildBotView, type BotView } from '../bot/view.js'
 
 export interface FlowGameOptions {
   definition: GameDefinition
@@ -169,6 +170,22 @@ export class FlowGame implements Playable<PlayerView> {
     return this.engine.getView(playerId)
   }
 
+  /**
+   * Richer view for bots (D20): this player's view + legal actions + the
+   * pack's declared `bot.view` extras. Hidden info only if the pack opts in.
+   */
+  botView(playerId: string): BotView {
+    const request =
+      this.pending?.kind === 'options'
+        ? this.pending.request
+        : this.engine.getState().pendingDecision
+    return buildBotView(
+      { state: this.engine.getState(), definition: this.definition, bindings: this.bindings },
+      playerId,
+      request,
+    )
+  }
+
   /** Test helper: current flow cursor. */
   get flowState() {
     return this.engine.getState().flowState
@@ -307,7 +324,7 @@ export class FlowGame implements Playable<PlayerView> {
         kind: 'chooseOne',
         prompt: `${this.activePlayerName()}: ${step.id}`,
         // Disabled options keep DecisionOption reason shape (BOO-159).
-        options: toDecisionOptions(candidates),
+        options: toDecisionOptions(candidates, (expr) => this.evalExpr(expr, actor, undefined)),
       }
       this.pending = { kind: 'options', step, legal, request }
       return this.result(request)
@@ -468,7 +485,7 @@ export class FlowGame implements Playable<PlayerView> {
     return result
   }
 
-  private evalExpr(expr: Expression, actor: string): unknown {
+  private evalExpr(expr: Expression, actor: string, onError: unknown = false): unknown {
     const state = this.engine.getState()
     try {
       return evalEffect(expr, {
@@ -485,7 +502,7 @@ export class FlowGame implements Playable<PlayerView> {
         askIndex: { n: 0 },
       })
     } catch {
-      return false
+      return onError
     }
   }
 

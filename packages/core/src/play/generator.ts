@@ -32,10 +32,12 @@ export function option(
   label: string,
   disabled = false,
   reason?: string,
+  weight?: number,
 ): DecisionOption {
   const opt: DecisionOption = { value, label }
   if (disabled) opt.disabled = true
   if (reason !== undefined) opt.reason = reason
+  if (weight !== undefined) opt.weight = weight
   return opt
 }
 

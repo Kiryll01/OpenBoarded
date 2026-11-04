@@ -168,6 +168,23 @@ export interface Action {
   constraints: import('../constraints/types.js').ActionConstraint[]
   // Opt-in undo (DECISIONS.md D18). Default false: the action cannot be undone.
   undoable?: boolean
+  /**
+   * Optional hints for the default bot (DECISIONS.md D20). `weight` is an
+   * expression (a literal number, or a formula over bindings such as
+   * `current_player`) evaluated when the option is offered; higher = likelier.
+   */
+  bot?: { weight: Expression }
+}
+
+/**
+ * Pack-declared extras for a bot's richer view (DECISIONS.md D20).
+ * Absent = a bot sees exactly what its player sees, plus the legal-action list.
+ */
+export interface BotInfo {
+  /** Extra named values, evaluated per bot with `current_player` = its seat. */
+  fields: Record<string, Expression>
+  /** Opt-in: the bot's spaces are unredacted (hidden info visible). Default false. */
+  revealHidden: boolean
 }
 
 // ---------------------------------------------------------------------------

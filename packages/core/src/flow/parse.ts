@@ -217,7 +217,40 @@ function parseAction(
   const timing = typeof o['timing'] === 'string' ? o['timing'] : 'always'
   const undoable = o['undo'] === true || o['undoable'] === true
   const constraints = parseActionConstraints(o['constraints'], `${at}.constraints`, diagnostics)
-  return { id, timing, when, cost, effect, constraints, ...(undoable ? { undoable: true } : {}) }
+  const bot = parseBotHint(o['bot'], `${at}.bot`, diagnostics)
+  return {
+    id,
+    timing,
+    when,
+    cost,
+    effect,
+    constraints,
+    ...(undoable ? { undoable: true } : {}),
+    ...(bot ? { bot } : {}),
+  }
+}
+
+/**
+ * `bot: { weight: 3 }`, `bot: 3`, or `bot: { weight: "if(cond, 5, 1)" }` (D20).
+ * Weight is kept as an expression and evaluated when the option is offered.
+ */
+function parseBotHint(
+  raw: unknown,
+  at: string,
+  diagnostics: LoadDiagnostic[],
+): { weight: Expression } | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const weightRaw =
+    typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>)['weight'] : raw
+  if (weightRaw === undefined || weightRaw === null) {
+    diagnostics.push({ severity: 'error', file: at, message: `${at} needs a "weight"` })
+    return undefined
+  }
+  if (typeof weightRaw === 'number' && !(weightRaw >= 0)) {
+    diagnostics.push({ severity: 'error', file: at, message: `${at}.weight must be >= 0` })
+    return undefined
+  }
+  return { weight: parseLoose(weightRaw, `${at}.weight`, diagnostics) }
 }
 
 function parseEffectNode(

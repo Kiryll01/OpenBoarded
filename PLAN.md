@@ -71,7 +71,7 @@ Interpreter: parse, check, `move` / `gain` / `choose` / `modify` / `roll` / `fiz
 
 - [ ] Board topologies: hex, grid, graph; optional `vector_tree`; games with no board (D22)
 - [x] Storyteller actor (D23)
-- [ ] Optional richer bot view (D20)
+- [x] Optional richer bot view + `bot.weight` hints (D20)
 
 Packs: Ticket to Ride-like, Settlers-like, Dominion-like, Pandemic-like.
 

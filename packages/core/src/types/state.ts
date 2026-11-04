@@ -57,7 +57,7 @@ export interface GameDefinition {
   // Optional storyteller / npc actor (DECISIONS.md D23).
   storyteller?: Storyteller
   // Extra fields a bot (or player) may see beyond legal actions (DECISIONS.md D20).
-  botInfo?: import('./concepts.js').Expression
+  botInfo?: import('./concepts.js').BotInfo
   // Setup effect — run once before the first turn
   setup: import('./concepts.js').Effect
   // End condition — evaluated after every event
