@@ -133,6 +133,11 @@ export interface Step {
   do: Effect | null
   // Named legal actions; the interpreter `choose`s among those that pass `when`.
   options: Action[]
+  /**
+   * Option id that ends this step. While set, the step is offered again after
+   * every other option (build, trade, ...) until the player picks this one.
+   */
+  repeatUntil?: string
 }
 
 /** Named subflow body, started via `start(subflow, name, …)`. */

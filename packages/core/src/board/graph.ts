@@ -44,13 +44,27 @@ export function adjacency(edges: readonly UndirectedEdge[]): Map<string, string[
  * `blocked` nodes (e.g. opponent pieces on a vertex) may end a path but are
  * never passed through.
  */
+const longestMemo = new Map<string, number>()
+
 export function longestPath(
   edges: readonly UndirectedEdge[],
   options: { blocked?: Iterable<string> } = {},
 ): number {
   if (edges.length === 0) return 0
+  // Pure function of its inputs; rules ask the same question many times a turn.
+  const blockedList = [...new Set(options.blocked ?? [])].sort()
+  const memoKey = `${edges.map((e) => (e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`)).sort().join(';')}#${blockedList.join(';')}`
+  const known = longestMemo.get(memoKey)
+  if (known !== undefined) return known
+  const result = longestPathUncached(edges, blockedList)
+  if (longestMemo.size > 500) longestMemo.clear()
+  longestMemo.set(memoKey, result)
+  return result
+}
+
+function longestPathUncached(edges: readonly UndirectedEdge[], blockedList: string[]): number {
   const adj = adjacency(edges)
-  const blocked = new Set(options.blocked ?? [])
+  const blocked = new Set(blockedList)
   let best = 0
   const walk = (node: string, used: Set<string>): void => {
     const hops = used.size

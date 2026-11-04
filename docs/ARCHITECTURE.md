@@ -59,6 +59,7 @@ The rule that keeps the architecture honest: **nothing named after a genre belon
 | `play/view.ts` | Per-player **redacted views** ([D10](../DECISIONS.md#d10--hidden-information-via-per-player-views)): `public` spaces show full props, `owner` spaces show full props only to the owner, `hidden` spaces show count + type only. |
 | `play/undo.ts` | Opt-in undo ([D18](../DECISIONS.md#d18--undo-is-opt-in-per-action-was-oq3)): an action flagged `undoable` saves a checkpoint before running; `undoLastAction()` restores state and RNG. |
 | `board/` | Spatial helpers: grid (`cellIndex`, `winningLines`, `dropInColumn`) and graph (`adjacency`, `connected`, `longestPath`), plus first-class topologies (`topology.ts`: `hex` axial `radius(n)`/`rect(w,h)`, `grid`, `graph`, `vector_tree`) parsed from `board:` in game.yaml with tiles, edges and vertices addressable; YAML queries `neighbors`, `adjacentTiles/Vertices/Edges`, `distance`, `edgeEnds`, `boardTiles/Edges/Vertices`, and `longestPath`/`connected` accept edge ids. Boards are optional ([D22](../DECISIONS.md#d22--board-is-optional-was-oq8)). |
+| `primitives/{logic,entities}.ts`, `board/placement.ts` | Generic rule vocabulary for YAML: arithmetic/comparison/list helpers (`add`, `gte`, `and`, `map`, `shuffled`, ...), entity queries (`entities`, `entitiesAt`, `occupied`, `ownerAt`, `templates`, `typeProp`, `rule`, `players`), `create`/`destroy`/`populate`, `{stat: n}` costs (`afford`/`spend`), and board placement validated against the topology (`legalSpots`/`placeable`/`place`, with a per-entity-type `placement:` expression). Stats whose `base:` is an expression are derived (evaluated with `owner` bound). `forEach: "x in list"` + `do:` is a YAML loop; steps may `repeat_until` an option; `choose(..., player: p)` asks another seat. |
 | `end-condition/` | Evaluates the `end:` section after every completed effect and normalizes the winner shape (player / team / draw / everyone). |
 | `constraints/` | Parses and evaluates constraints — e.g. "deny `gain_level` when the result would be the winning level and the source is not a kill". Disabled options carry a human-readable reason. |
 | `rng.ts` | `SeededRng` — deterministic PRNG with serializable state. Same seed + same answers ⇒ same game. |
@@ -85,7 +86,7 @@ Packs live **outside this repository**, in a sibling `boardsmith-packs/games/` d
 | `court-whisper` | Love Letter-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
 | `rail-links` | Ticket to Ride-like | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
 | `containment` | Pandemic-like (co-op) | `GeneratorGame` (TypeScript); `game.yaml` is still a spec. |
-| `settlers-like` | Catan-like | Sketch only (`game.yaml`). |
+| `settlers-like` | Catan-like | **Runs entirely from `game.yaml` + `cards/*.yaml`** on `FlowGame` (hex board, placement rules, dice production, costs, trades as deals, bandit subflow, `longestPath` stat, VP end condition); `scripts/` only wires create/render/bot and registers no primitives. |
 
 `examples/` — inside the same sibling `boardsmith-packs/` directory, outside the repo — holds the M0 Rage Potion demo (`npm run demo`), the dungeon playthrough script, and the cross-game survey harness (`npm run survey`, see [CROSS_GAME_SURVEY.md](./CROSS_GAME_SURVEY.md)).
 

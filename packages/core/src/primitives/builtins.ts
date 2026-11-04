@@ -17,6 +17,7 @@ import {
   valueOf,
 } from './values.js'
 import { registerCostPrimitives } from './cost.js'
+import { registerExtraPrimitives } from './extra.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -110,6 +111,8 @@ export function registerBuiltins(): void {
     params: {
       from: { type: { kind: 'entityList' } },
       prompt: { type: { kind: 'string' }, optional: true },
+      // Who answers; defaults to the acting player (e.g. `player: victim` for a forced choice).
+      player: { type: { kind: 'player' }, optional: true },
     },
     returns: { kind: 'entity' },
     isPausePoint: true,
@@ -121,7 +124,7 @@ export function registerBuiltins(): void {
         : asString(args['prompt'])
       const picked = ctx.ask({
         type: 'decision',
-        player: ctx.actor,
+        player: args['player'] === undefined ? ctx.actor : asString(args['player']),
         kind: 'chooseOne',
         prompt,
         options: from.map((item) => ({
@@ -803,3 +806,4 @@ registerBuiltins()
 registerCostPrimitives()
 registerDealPrimitives()
 registerBoardPrimitives()
+registerExtraPrimitives()
