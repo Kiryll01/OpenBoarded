@@ -1,5 +1,6 @@
-import type { GameDefinition, GameState, PlayerView, SpaceView } from '../types/state.js'
+import type { GameDefinition, GameState, PlayerView, RevealedView, SpaceView } from '../types/state.js'
 import { computeStat } from '../stats.js'
+import { resolveSpace } from '../spaces.js'
 
 /**
  * Builds a per-player redacted view from space visibility declarations.
@@ -17,12 +18,14 @@ export function buildPlayerView(
   const spaces: Record<string, SpaceView> = {}
 
   for (const [id, spaceState] of state.spaces) {
-    const spaceDef = def.spaceDefinitions.find((s) => s.id === id)
-    const visibility = spaceDef?.visibility ?? 'public'
+    // Per-player spaces (`hand:alice`) resolve to their one declaration; the
+    // seat in the id is the owner, so an `owner` space is redacted per viewer.
+    const resolved = resolveSpace(def, id)
+    const visibility = resolved?.def.visibility ?? 'public'
     const hidden =
       opts.revealAll !== true &&
       (visibility === 'hidden' ||
-        (visibility === 'owner' && spaceDef?.owner !== playerId))
+        (visibility === 'owner' && resolved?.owner !== playerId))
 
     spaces[id] = {
       id,
@@ -52,6 +55,7 @@ export function buildPlayerView(
       ),
     })),
     spaces,
+    revealed: revealedTo(state, playerId),
     openWindows: state.openWindows.map((w) => w.windowId),
     pendingDecision:
       state.pendingDecision?.player === playerId ? state.pendingDecision : null,
@@ -59,4 +63,27 @@ export function buildPlayerView(
     ended: state.ended,
     winner: state.winner,
   }
+}
+
+/**
+ * What this player has been shown by `reveal(..., to: seat)` (or by a public
+ * `reveal(...)`): a snapshot taken at reveal time, like a card a player saw and
+ * remembers. Reveals addressed to other seats are never included.
+ */
+function revealedTo(state: GameState, playerId: string): RevealedView[] {
+  const out: RevealedView[] = []
+  for (const ev of state.log) {
+    if (ev.type !== 'entity_revealed') continue
+    const to = ev.payload['to']
+    if (typeof to === 'string' && to !== playerId) continue
+    const props = ev.payload['props']
+    out.push({
+      entity: String(ev.payload['entity']),
+      space: String(ev.payload['space']),
+      type: String(ev.payload['entityType'] ?? 'unknown'),
+      props: props && typeof props === 'object' ? { ...(props as Record<string, unknown>) } : {},
+      turn: typeof ev.payload['turn'] === 'number' ? ev.payload['turn'] : 0,
+    })
+  }
+  return out
 }

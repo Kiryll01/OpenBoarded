@@ -19,7 +19,7 @@ import { matchOption, option, type Seat } from '../play/generator.js'
 import type { DriveResult, Playable } from '../play/session.js'
 import type { Action, Effect, Expression, Phase, Step, SubflowDefinition } from '../types/concepts.js'
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
-import type { ActiveWindow, GameDefinition, PlayerView } from '../types/state.js'
+import type { ActiveWindow, GameDefinition, PlayerView, Winner } from '../types/state.js'
 import { evalEffect } from '../interpreter/eval.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
@@ -94,6 +94,12 @@ export class FlowGame implements Playable<PlayerView> {
 
   get engineRef(): Engine {
     return this.engine
+  }
+
+  /** Session summary hosts read before and after play (seats are known before `start()`). */
+  get state(): { players: Seat[]; winner: Winner | null; ended: boolean } {
+    const { winner, ended } = this.engine.getState()
+    return { players: this.players, winner, ended }
   }
 
   start(): DriveResult {
@@ -318,6 +324,7 @@ export class FlowGame implements Playable<PlayerView> {
     fs.round = 1
     fs.turn = 1
     this.note(`Phase ${phase.id}; ${this.activePlayerName()}'s turn`)
+    this.engine.emitEvent('turn_started', { player: fs.activePlayer })
     this.fireBoundary('phase_started')
     this.fireBoundary('round_started')
     this.fireBoundary('turn_started')
@@ -526,19 +533,27 @@ export class FlowGame implements Playable<PlayerView> {
       return
     }
     const statePlayers = this.engine.getState().players
-    const activePlayers = this.players.filter((p) => {
-      const sp = statePlayers.find((s) => s.id === p.id)
+    const isActive = (id: string): boolean => {
+      const sp = statePlayers.find((s) => s.id === id)
       return !sp || sp.status === 'active'
-    })
+    }
+    const activePlayers = this.players.filter((p) => isActive(p.id))
     const n = activePlayers.length
     if (n === 0) return
     const phase = this.currentPhase()
     const before = this.engine.getState().flowState
-    let idx = activePlayers.findIndex((p) => p.id === before.activePlayer)
-    if (idx < 0) idx = 0
-    const steps = 1 + Math.max(0, before.skips)
     const dir = before.direction === 0 ? 1 : before.direction
-    idx = ((idx + dir * steps) % n + n) % n
+    // Walk the full seating order from the seat that just played, so the turn
+    // passes to its real successor even when that seat was eliminated mid-turn.
+    const seating = this.players
+    let at = seating.findIndex((p) => p.id === before.activePlayer)
+    if (at < 0) at = 0
+    let toGo = 1 + Math.max(0, before.skips)
+    while (toGo > 0) {
+      at = ((at + dir) % seating.length + seating.length) % seating.length
+      if (isActive(seating[at]!.id)) toGo -= 1
+    }
+    const idx = activePlayers.findIndex((p) => p.id === seating[at]!.id)
     const newRound = (idx === 0 && dir > 0) || (idx === n - 1 && dir < 0)
     if (newRound) {
       this.fireBoundary('round_ended')
@@ -554,6 +569,7 @@ export class FlowGame implements Playable<PlayerView> {
     this.engine.setBinding('current_player', fs.activePlayer)
     this.note(`Turn ${fs.turn}: ${this.activePlayerName()}`)
     void phase
+    this.engine.emitEvent('turn_started', { player: fs.activePlayer })
     if (newRound) this.fireBoundary('round_started')
     this.fireBoundary('turn_started')
   }
@@ -643,9 +659,12 @@ export class FlowGame implements Playable<PlayerView> {
   }
 
   private appendEngineLog(result: EngineResult): void {
+    // A paused run is replayed from the top once the answer arrives, so only a
+    // completed run's events are logged (and feed the storyteller): each event
+    // of an effect is reported once, however many times it paused.
+    if (result.pendingDecision) return
     this.logEngineEvents(result)
-    // A paused run is replayed, so only completed runs feed the storyteller.
-    if (!result.pendingDecision) this.storyteller?.observe(result.events)
+    this.storyteller?.observe(result.events)
   }
 
   private logEngineEvents(result: EngineResult): void {
@@ -658,6 +677,13 @@ export class FlowGame implements Playable<PlayerView> {
         } else {
           this.note('Draw.')
         }
+      }
+      if (ev.type === 'custom:log') {
+        this.note(String(ev.payload['text'] ?? ''))
+      }
+      if (ev.type === 'player_eliminated') {
+        const id = String(ev.payload['player'] ?? '')
+        this.note(`${this.playerName(id)} is out.`)
       }
       if (ev.type === 'subflow_started') {
         this.note(`Subflow ${String(ev.payload['name'] ?? '')} started`)

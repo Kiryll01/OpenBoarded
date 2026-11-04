@@ -17,6 +17,10 @@ import {
   valueOf,
 } from './values.js'
 import { registerCostPrimitives } from './cost.js'
+import { registerGameOps } from './game-ops.js'
+import { registerLogicPrimitives } from './logic.js'
+import { registerSpaceOps } from './space-ops.js'
+import { resolveSpace, spaceHasRoom } from '../spaces.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -39,10 +43,13 @@ export function registerBuiltins(): void {
       const entity = ctx.state.entities.get(id)
       if (!entity) throw new Error(`Unknown entity "${id}"`)
       const from = entity.space
-      ctx.emit({
-        type: 'entity_moved',
-        payload: { entity: id, from, to },
-      })
+      if (from !== to && !spaceHasRoom(ctx.definition, ctx.state, to)) {
+        throw new Error(`Space "${to}" is full`)
+      }
+      const payload: Record<string, unknown> = { entity: id, from, to }
+      const owner = spaceOwner(ctx, to)
+      if (owner !== undefined) payload['owner'] = owner
+      ctx.emit({ type: 'entity_moved', payload })
       return ctx.state.entities.get(id)
     },
   })
@@ -110,6 +117,8 @@ export function registerBuiltins(): void {
     params: {
       from: { type: { kind: 'entityList' } },
       prompt: { type: { kind: 'string' }, optional: true },
+      // Bot hint per item (D20), e.g. `weight: c => c.props.bot_weight`.
+      weight: { type: { kind: 'expr' }, optional: true },
     },
     returns: { kind: 'entity' },
     isPausePoint: true,
@@ -119,15 +128,24 @@ export function registerBuiltins(): void {
       const prompt = args['prompt'] === undefined
         ? 'Choose one'
         : asString(args['prompt'])
+      const weight = args['weight'] as EffectNode | undefined
       const picked = ctx.ask({
         type: 'decision',
         player: ctx.actor,
         kind: 'chooseOne',
         prompt,
-        options: from.map((item) => ({
-          value: valueOf(item),
-          label: labelOf(item),
-        })),
+        options: from.map((item) => {
+          const opt: { value: unknown; label: string; weight?: number } = {
+            value: valueOf(item),
+            label: labelOf(item),
+          }
+          if (weight) {
+            const w = evalOverItem(ctx, weight, item)
+            const n = typeof w === 'number' ? w : typeof w === 'boolean' ? Number(w) : NaN
+            if (Number.isFinite(n)) opt.weight = Math.max(0, n)
+          }
+          return opt
+        }),
       })
       const match = from.find((item) => valueOf(item) === picked)
       return match ?? picked
@@ -275,6 +293,8 @@ export function registerBuiltins(): void {
     name: 'reveal',
     params: {
       from: { type: { kind: 'space' } },
+      // One-off reveal to a single seat; omitted = shown to everyone.
+      to: { type: { kind: 'player' }, optional: true },
     },
     returns: { kind: 'any' },
     run(ctx, args) {
@@ -283,10 +303,15 @@ export function registerBuiltins(): void {
       const id = space?.entities[0]
       if (!id) return null
       const entity = ctx.state.entities.get(id) ?? null
-      ctx.emit({
-        type: 'entity_revealed',
-        payload: { space: from, entity: id },
-      })
+      const payload: Record<string, unknown> = {
+        space: from,
+        entity: id,
+        entityType: entity?.type ?? 'unknown',
+        props: { ...(entity?.props ?? {}) },
+        turn: ctx.state.flowState.turn,
+      }
+      if (args['to'] !== undefined) payload['to'] = asString(args['to'])
+      ctx.emit({ type: 'entity_revealed', payload })
       return entity
     },
   })
@@ -676,7 +701,10 @@ export function registerBuiltins(): void {
         : field === 'on_play' ? '_compiled_on_play'
         : '_compiled_effect'
 
-      const template = ctx.definition.entityTemplates.find((t) => t.id === entityId)
+      // A spawned card carries `props.template`; its effect is its template's.
+      const entityTemplate = ctx.state.entities.get(entityId)?.props['template']
+      const templateId = typeof entityTemplate === 'string' ? entityTemplate : entityId
+      const template = ctx.definition.entityTemplates.find((t) => t.id === templateId)
       if (!template) return undefined
 
       const effect = template.props[compiledKey]
@@ -718,14 +746,13 @@ function resolveMany(from: unknown[], picked: unknown): unknown[] {
 }
 
 function spaceOwner(ctx: PrimitiveContext, spaceId: string): string | null | undefined {
-  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
-  if (!def) return undefined
-  return def.owner
+  const resolved = resolveSpace(ctx.definition, spaceId)
+  if (!resolved) return undefined
+  return resolved.owner
 }
 
 function refillFromOf(ctx: PrimitiveContext, spaceId: string): string | null {
-  const def = ctx.definition.spaceDefinitions.find((s) => s.id === spaceId)
-  return def?.refillFrom ?? null
+  return resolveSpace(ctx.definition, spaceId)?.def.refillFrom ?? null
 }
 
 function fisherYates(ids: string[], randomInt: (min: number, max: number) => number): string[] {
@@ -781,6 +808,8 @@ function drawCards(
   const drawn: unknown[] = []
   const owner = spaceOwner(ctx, to)
   for (let i = 0; i < n; i++) {
+    // A full destination (declared `capacity`) takes no more cards.
+    if (!spaceHasRoom(ctx.definition, ctx.state, to)) break
     ensureDrawable(ctx, from)
     const space = ctx.state.spaces.get(from)
     const id = space?.entities[0]
@@ -803,3 +832,6 @@ registerBuiltins()
 registerCostPrimitives()
 registerDealPrimitives()
 registerBoardPrimitives()
+registerLogicPrimitives()
+registerSpaceOps()
+registerGameOps()
