@@ -86,7 +86,7 @@ my-game/
   pack.yaml      # id, version, engine range, entry, players, scripts
   game.yaml      # spaces, stats, rules, entities, flow, windows, deals, end
   cards/*.yaml   # data tables — rows become entity templates
-  scripts/*.ts   # optional: sandboxed primitives + CLI hooks (createGame, renderView, botDecide)
+  scripts/*.ts   # optional: sandboxed primitives + CLI hooks (createGame, renderView) and the pack bot (bot.ts)
 ```
 
 Four author levels, later ones include earlier ones:
