@@ -162,7 +162,8 @@ export type {
 } from './play/generator.js'
 
 export { FlowGame, createFlowGame, parseFlowSection, parseSubflowsSection, loadFlowGameYamlText, attachFlow } from './flow/index.js'
-export type { FlowGameOptions, WindowActionContext } from './flow/index.js'
+export { createGameFromPack, loadPackDefinition } from './flow/index.js'
+export type { FlowGameOptions, WindowActionContext, CreateGameFromPackOptions } from './flow/index.js'
 
 export {
   pushWindow,

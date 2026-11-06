@@ -102,9 +102,9 @@ export class FlowGame implements Playable<PlayerView> {
   }
 
   /** Session summary hosts read before and after play (seats are known before `start()`). */
-  get state(): { players: Seat[]; winner: Winner | null; ended: boolean } {
+  get state(): { players: Seat[]; winner: Winner | null; ended: boolean; log: string[] } {
     const { winner, ended } = this.engine.getState()
-    return { players: this.players, winner, ended }
+    return { players: this.players, winner, ended, log: this.log }
   }
 
   start(): DriveResult {
