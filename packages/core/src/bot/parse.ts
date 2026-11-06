@@ -13,6 +13,7 @@
 import { checkEffect } from '../checker/index.js'
 import { ParseError } from '../parser/error.js'
 import { parseEffect, yamlToEffect } from '../parser/index.js'
+import type { PackFunctionScope } from '../primitives/pack-scope.js'
 import type { BotInfo } from '../types/concepts.js'
 import type { LoadDiagnostic } from '../types/diagnostics.js'
 
@@ -20,6 +21,7 @@ export function parseBotSection(
   doc: Record<string, unknown>,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): BotInfo | undefined {
   const raw = doc['bot']
   if (raw === undefined || raw === null) return undefined
@@ -45,7 +47,7 @@ export function parseBotSection(
       for (const [name, src] of Object.entries(fields as Record<string, unknown>)) {
         try {
           const node = typeof src === 'string' ? parseEffect(src) : yamlToEffect(src)
-          for (const d of checkEffect(node, { file: `${at}.view.fields.${name}` })) {
+          for (const d of checkEffect(node, { file: `${at}.view.fields.${name}`, packFunctions })) {
             diagnostics.push({
               ...d,
               severity: 'warning',

@@ -178,7 +178,8 @@ class EngineImpl implements Engine {
   runEffect(effect: string | Effect, actor: string): EngineResult {
     this.ensureStarted()
     const node = typeof effect === 'string' ? parseEffect(effect) : effect
-    const errors = checkEffect(node).filter((d) => d.severity === 'error')
+    const errors = checkEffect(node, { packFunctions: this.definition.packFunctions })
+      .filter((d) => d.severity === 'error')
     if (errors.length > 0) {
       const first = errors[0]!
       const hint = first.suggestion ? ` ${first.suggestion}` : ''

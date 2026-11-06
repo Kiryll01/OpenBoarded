@@ -7,6 +7,7 @@ import { parseActionConstraints } from '../constraints/parse.js'
 import { checkEffect } from '../checker/index.js'
 import { ParseError } from '../parser/error.js'
 import { parseExpression, yamlToEffect } from '../parser/index.js'
+import type { PackFunctionScope } from '../primitives/pack-scope.js'
 import type {
   Action,
   Effect,
@@ -24,6 +25,7 @@ export function parseFlowSection(
   raw: unknown,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Flow {
   if (raw === undefined || raw === null) return { phases: [] }
   if (!Array.isArray(raw)) {
@@ -33,7 +35,7 @@ export function parseFlowSection(
   const phases: Phase[] = []
   for (let i = 0; i < raw.length; i++) {
     try {
-      phases.push(parsePhase(raw[i], `${file}:flow[${i}]`, diagnostics))
+      phases.push(parsePhase(raw[i], `${file}:flow[${i}]`, diagnostics, packFunctions))
     } catch (err) {
       pushCaught(diagnostics, file, err)
     }
@@ -45,6 +47,7 @@ export function parseSubflowsSection(
   raw: unknown,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Record<string, SubflowDefinition> {
   if (raw === undefined || raw === null) return {}
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -54,7 +57,7 @@ export function parseSubflowsSection(
   const out: Record<string, SubflowDefinition> = {}
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
     try {
-      out[id] = parseSubflow(id, value, `${file}:subflows.${id}`, diagnostics)
+      out[id] = parseSubflow(id, value, `${file}:subflows.${id}`, diagnostics, packFunctions)
     } catch (err) {
       pushCaught(diagnostics, file, err)
     }
@@ -67,12 +70,13 @@ function parseSubflow(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): SubflowDefinition {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`${at} must be a mapping`)
   }
   const o = raw as Record<string, unknown>
-  const steps = parseTurnSteps(o['steps'] ?? o['turn'], at, diagnostics)
+  const steps = parseTurnSteps(o['steps'] ?? o['turn'], at, diagnostics, packFunctions)
   return { id, steps }
 }
 
@@ -80,6 +84,7 @@ function parsePhase(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Phase {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`${at} must be a mapping`)
@@ -89,9 +94,9 @@ function parsePhase(
   const order = parseTurnOrder(o['order'])
   let doEffect: Effect | null = null
   if (o['do'] !== undefined) {
-    doEffect = parseEffectNode(o['do'], `${at}.do`, diagnostics)
+    doEffect = parseEffectNode(o['do'], `${at}.do`, diagnostics, packFunctions)
   }
-  const steps = parseTurnSteps(o['turn'], at, diagnostics)
+  const steps = parseTurnSteps(o['turn'], at, diagnostics, packFunctions)
   return { id, order, do: doEffect, steps }
 }
 
@@ -99,6 +104,7 @@ function parseTurnSteps(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Step[] {
   if (raw === undefined || raw === null) return []
   if (!Array.isArray(raw)) {
@@ -108,7 +114,7 @@ function parseTurnSteps(
   const steps: Step[] = []
   for (let i = 0; i < raw.length; i++) {
     try {
-      steps.push(parseStep(raw[i], `${at}.turn[${i}]`, diagnostics))
+      steps.push(parseStep(raw[i], `${at}.turn[${i}]`, diagnostics, packFunctions))
     } catch (err) {
       pushCaught(diagnostics, at, err)
     }
@@ -120,6 +126,7 @@ function parseStep(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Step {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`${at} must be a mapping`)
@@ -129,13 +136,13 @@ function parseStep(
   const type = parseStepType(o['type'], o)
   let when: Expression | null = null
   if (o['when'] !== undefined) {
-    when = parseLoose(o['when'], `${at}.when`, diagnostics)
+    when = parseLoose(o['when'], `${at}.when`, diagnostics, packFunctions)
   }
   let doEffect: Effect | null = null
   if (o['do'] !== undefined) {
-    doEffect = parseEffectNode(o['do'], `${at}.do`, diagnostics)
+    doEffect = parseEffectNode(o['do'], `${at}.do`, diagnostics, packFunctions)
   }
-  const options = parseOptions(o['options'], `${at}.options`, diagnostics)
+  const options = parseOptions(o['options'], `${at}.options`, diagnostics, packFunctions)
   const repeatUntil = typeof o['repeat_until'] === 'string' ? o['repeat_until'] : undefined
   if (repeatUntil !== undefined && !options.some((a) => a.id === repeatUntil)) {
     diagnostics.push({
@@ -147,7 +154,7 @@ function parseStep(
   const step: Step = { id, type, when, do: doEffect, options }
   if (repeatUntil !== undefined) step.repeatUntil = repeatUntil
   if (o['repeat'] !== undefined) {
-    step.repeat = parseLoose(o['repeat'], `${at}.repeat`, diagnostics)
+    step.repeat = parseLoose(o['repeat'], `${at}.repeat`, diagnostics, packFunctions)
   }
   return step
 }
@@ -156,6 +163,7 @@ function parseOptions(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Action[] {
   if (raw === undefined || raw === null) return []
   if (Array.isArray(raw)) {
@@ -176,13 +184,13 @@ function parseOptions(
         continue
       }
       const [id, body] = entries[0]!
-      actions.push(parseAction(id, body, `${at}.${id}`, diagnostics))
+      actions.push(parseAction(id, body, `${at}.${id}`, diagnostics, packFunctions))
     }
     return actions
   }
   if (typeof raw === 'object') {
     return Object.entries(raw as Record<string, unknown>).map(([id, body]) =>
-      parseAction(id, body, `${at}.${id}`, diagnostics),
+      parseAction(id, body, `${at}.${id}`, diagnostics, packFunctions),
     )
   }
   diagnostics.push({ severity: 'error', file: at, message: `${at} must be a list or mapping` })
@@ -194,6 +202,7 @@ function parseAction(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Action {
   if (raw === null || raw === undefined) {
     return { id, timing: 'always', when: null, cost: null, effect: null, constraints: [] }
@@ -204,7 +213,7 @@ function parseAction(
       timing: 'always',
       when: null,
       cost: null,
-      effect: parseEffectNode(raw, at, diagnostics),
+      effect: parseEffectNode(raw, at, diagnostics, packFunctions),
       constraints: [],
     }
   }
@@ -215,22 +224,22 @@ function parseAction(
   const o = raw as Record<string, unknown>
   let when: Expression | null = null
   if (o['when'] !== undefined) {
-    when = parseLoose(o['when'], `${at}.when`, diagnostics)
+    when = parseLoose(o['when'], `${at}.when`, diagnostics, packFunctions)
   }
   let effect: Effect | null = null
   if (o['do'] !== undefined) {
-    effect = parseEffectNode(o['do'], `${at}.do`, diagnostics)
+    effect = parseEffectNode(o['do'], `${at}.do`, diagnostics, packFunctions)
   } else if (o['effect'] !== undefined) {
-    effect = parseEffectNode(o['effect'], `${at}.effect`, diagnostics)
+    effect = parseEffectNode(o['effect'], `${at}.effect`, diagnostics, packFunctions)
   }
   let cost: Effect | null = null
   if (o['cost'] !== undefined) {
-    cost = parseEffectNode(o['cost'], `${at}.cost`, diagnostics)
+    cost = parseEffectNode(o['cost'], `${at}.cost`, diagnostics, packFunctions)
   }
   const timing = typeof o['timing'] === 'string' ? o['timing'] : 'always'
   const undoable = o['undo'] === true || o['undoable'] === true
   const constraints = parseActionConstraints(o['constraints'], `${at}.constraints`, diagnostics)
-  const bot = parseBotHint(o['bot'], `${at}.bot`, diagnostics)
+  const bot = parseBotHint(o['bot'], `${at}.bot`, diagnostics, packFunctions)
   return {
     id,
     timing,
@@ -251,6 +260,7 @@ function parseBotHint(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): { weight: Expression } | undefined {
   if (raw === undefined || raw === null) return undefined
   const weightRaw =
@@ -263,20 +273,21 @@ function parseBotHint(
     diagnostics.push({ severity: 'error', file: at, message: `${at}.weight must be >= 0` })
     return undefined
   }
-  return { weight: parseLoose(weightRaw, `${at}.weight`, diagnostics) }
+  return { weight: parseLoose(weightRaw, `${at}.weight`, diagnostics, packFunctions) }
 }
 
 function parseEffectNode(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Effect {
   try {
     const node =
       typeof raw === 'string' ? parseExpression(raw.trim()) : yamlToEffect(raw)
     // Pack YAML (dungeon, hue, …) still has speculative flow effects; keep them
     // loadable. Surface checker issues as warnings until those packs are migrated.
-    for (const d of checkEffect(node, { file: at })) {
+    for (const d of checkEffect(node, { file: at, packFunctions })) {
       diagnostics.push({
         ...d,
         severity: 'warning',
@@ -301,6 +312,7 @@ function parseLoose(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Expression {
   if (typeof raw === 'number' || typeof raw === 'boolean') {
     return { kind: 'literal', value: raw }
@@ -319,7 +331,7 @@ function parseLoose(
       return { kind: 'literal', value: trimmed }
     }
   }
-  return parseEffectNode(raw, at, diagnostics)
+  return parseEffectNode(raw, at, diagnostics, packFunctions)
 }
 
 function parseTurnOrder(raw: unknown): TurnOrder {

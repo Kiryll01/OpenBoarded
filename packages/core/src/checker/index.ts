@@ -1,17 +1,25 @@
 import type { EffectNode, PrimitiveCall } from '../types/concepts.js'
 import type { LoadDiagnostic } from '../types/diagnostics.js'
 import type { ParamType } from '../primitives/registry.js'
-import { getPrimitive, listPrimitives } from '../primitives/registry.js'
+import { getPrimitive } from '../primitives/registry.js'
+import {
+  listVisiblePrimitives,
+  resolvePrimitive,
+  type PackFunctionScope,
+} from '../primitives/pack-scope.js'
 import '../primitives/builtins.js'
 import { didYouMean } from './suggest.js'
 
 export interface CheckOptions {
   file?: string
+  /** Pack function scope (BOO-183): names resolve here before the built-ins. */
+  packFunctions?: PackFunctionScope | undefined
 }
 
 export interface EffectCheckContext {
   file: string
   diagnostics: LoadDiagnostic[]
+  packFunctions?: PackFunctionScope | undefined
   walk(node: EffectNode): ParamType
 }
 
@@ -59,6 +67,7 @@ export function registerTypeCompatibility(strategy: TypeCompatibilityStrategy): 
  */
 export function checkEffect(node: EffectNode, options: CheckOptions = {}): LoadDiagnostic[] {
   const file = options.file ?? '<effect>'
+  const packFunctions = options.packFunctions
   const diagnostics: LoadDiagnostic[] = []
   walk(node)
   return diagnostics
@@ -68,14 +77,46 @@ export function checkEffect(node: EffectNode, options: CheckOptions = {}): LoadD
     if (!strategy) {
       throw new Error(`No effect check strategy registered for kind "${n.kind}"`)
     }
-    return strategy(n, { file, diagnostics, walk })
+    return strategy(n, { file, diagnostics, packFunctions, walk })
   }
 }
 
+/**
+ * Validate a pack function scope at load time (BOO-183). A pack function whose
+ * name collides with a built-in primitive is an error, and names must be plain
+ * identifiers ([A-Za-z0-9_]) so the parser can reference them from YAML.
+ */
+export function checkPackFunctions(
+  scope: PackFunctionScope,
+  file = '<pack>',
+): LoadDiagnostic[] {
+  const diagnostics: LoadDiagnostic[] = []
+  for (const name of scope.keys()) {
+    if (!/^[A-Za-z0-9_]+$/.test(name)) {
+      diagnostics.push({
+        severity: 'error',
+        file,
+        message:
+          `Pack function "${name}" is not callable from YAML: ` +
+          'names may only contain letters, digits and underscores.',
+      })
+      continue
+    }
+    if (getPrimitive(name)) {
+      diagnostics.push({
+        severity: 'error',
+        file,
+        message: `Pack function "${name}" collides with the built-in primitive "${name}".`,
+      })
+    }
+  }
+  return diagnostics
+}
+
 function checkCall(call: PrimitiveCall, ctx: EffectCheckContext): ParamType {
-  const def = getPrimitive(call.name)
+  const def = resolvePrimitive(call.name, ctx.packFunctions)
   if (!def) {
-    const suggestion = didYouMean(call.name, listPrimitives())
+    const suggestion = didYouMean(call.name, listVisiblePrimitives(ctx.packFunctions))
     const diagnostic: LoadDiagnostic = {
       severity: 'error',
       file: ctx.file,

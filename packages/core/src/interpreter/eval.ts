@@ -2,7 +2,7 @@ import type { EffectNode, Expression, PrimitiveCall } from '../types/concepts.js
 import type { DecisionAnswer, DecisionRequest } from '../types/decisions.js'
 import type { GameDefinition, GameState } from '../types/state.js'
 import type { ParamSchema, ParamType, PrimitiveContext, PrimitiveDef } from '../primitives/registry.js'
-import { getPrimitive } from '../primitives/registry.js'
+import { resolvePrimitive } from '../primitives/pack-scope.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
 import { computeStat } from '../stats.js'
@@ -64,7 +64,8 @@ function paramEntries(def: PrimitiveDef): Array<[string, ParamSchema]> {
 }
 
 function evalCall(call: PrimitiveCall, env: EvalEnv): unknown {
-  const def = getPrimitive(call.name)
+  // Pack functions (env.definition.packFunctions) shadow the global built-ins.
+  const def = resolvePrimitive(call.name, env.definition.packFunctions)
   if (!def) throw new Error(`Unknown primitive "${call.name}" (run the checker first)`)
 
   const entries = paramEntries(def)

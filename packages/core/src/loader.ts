@@ -13,9 +13,13 @@ import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { checkEffect } from './checker/index.js'
+import { checkEffect, checkPackFunctions } from './checker/index.js'
 import { parseGameConstraints } from './constraints/parse.js'
 import { emptyDefinition } from './definition.js'
+import {
+  createPackFunctionScope,
+  type PackFunctionScope,
+} from './primitives/pack-scope.js'
 import {
   compileCardEffect,
   COMPILED_EFFECT_KEY,
@@ -59,6 +63,12 @@ export function isLoadError(err: unknown): err is LoadError {
 export interface LoadGameOptions {
   /** Directory that contains game.yaml (needed to resolve cards/*.yaml tables). */
   gameDir?: string
+  /**
+   * Functions that belong to this pack (BOO-183). Populated by the caller
+   * (pack script host) before loading; the loader checks names against it and
+   * attaches it to the definition. A fresh empty scope is created when omitted.
+   */
+  packFunctions?: PackFunctionScope
 }
 
 /**
@@ -99,6 +109,10 @@ export function loadGameYamlText(
   }
 
   const doc = raw as Record<string, unknown>
+  // One function scope per pack load (BOO-183): fresh unless the caller
+  // (pack script host) pre-populated one for this load.
+  const packFunctions = options.packFunctions ?? createPackFunctionScope()
+  diagnostics.push(...checkPackFunctions(packFunctions, file))
   let setup: EffectNode = { kind: 'sequence', steps: [] }
 
   const effectSource = doc['setup'] ?? doc['effect']
@@ -107,7 +121,7 @@ export function loadGameYamlText(
       setup = typeof effectSource === 'string'
         ? parseEffect(effectSource)
         : yamlToEffect(effectSource)
-      diagnostics.push(...checkEffect(setup, { file }))
+      diagnostics.push(...checkEffect(setup, { file, packFunctions }))
     } catch (err) {
       pushCaught(diagnostics, file, err)
     }
@@ -116,16 +130,16 @@ export function loadGameYamlText(
   const spaceDefinitions = parseSpaces(doc['spaces'], file, diagnostics)
   const statDefinitions = parseStats(doc['stats'], file, diagnostics)
   const ruleDefinitions = parseRules(doc['rules'], file, diagnostics)
-  const { entityTypes, tableJobs } = parseEntities(doc['entities'], file, diagnostics)
+  const { entityTypes, tableJobs } = parseEntities(doc['entities'], file, diagnostics, packFunctions)
   const mode = parseMode(doc['mode'], file, diagnostics)
   const { endCondition, winner } = parseEnd(doc['end'], file, diagnostics, mode)
-  const flow = parseFlowSection(doc['flow'], file, diagnostics)
-  const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
+  const flow = parseFlowSection(doc['flow'], file, diagnostics, packFunctions)
+  const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics, packFunctions)
   const constraints = parseGameConstraints(doc['constraints'], `${file}:constraints`, diagnostics)
-  const triggers = parseTriggerList(doc['triggers'], file, diagnostics, 'game')
+  const triggers = parseTriggerList(doc['triggers'], file, diagnostics, 'game', packFunctions)
   const board = parseBoardSection(doc['board'], file, diagnostics)
-  const storyteller = parseStorytellerFromDoc(doc, file, diagnostics)
-  const botInfo = parseBotSection(doc, file, diagnostics)
+  const storyteller = parseStorytellerFromDoc(doc, file, diagnostics, packFunctions)
+  const botInfo = parseBotSection(doc, file, diagnostics, packFunctions)
   const constants = parseConstants(doc['constants'], file, diagnostics)
 
   const gameDir = options.gameDir ?? path.dirname(file)
@@ -156,6 +170,7 @@ export function loadGameYamlText(
     ...(board ? { board } : {}),
     ...(storyteller ? { storyteller } : {}),
     ...(botInfo ? { botInfo } : {}),
+    packFunctions,
   })
 
   return {
@@ -361,6 +376,7 @@ function parseEntities(
   raw: unknown,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): { entityTypes: Record<string, EntityTypeDefinition>; tableJobs: TableJob[] } {
   const entityTypes: Record<string, EntityTypeDefinition> = {}
   const tableJobs: TableJob[] = []
@@ -388,7 +404,7 @@ function parseEntities(
         })
         continue
       }
-      const def = buildEntityType(type, o, file, diagnostics)
+      const def = buildEntityType(type, o, file, diagnostics, packFunctions)
       entityTypes[type] = def
       for (const source of def.tables ?? []) {
         tableJobs.push({ entityType: type, source })
@@ -411,7 +427,7 @@ function parseEntities(
       })
       continue
     }
-    const def = buildEntityType(type, value as Record<string, unknown>, file, diagnostics)
+    const def = buildEntityType(type, value as Record<string, unknown>, file, diagnostics, packFunctions)
     entityTypes[type] = def
     for (const source of def.tables ?? []) {
       tableJobs.push({ entityType: type, source })
@@ -425,6 +441,7 @@ function buildEntityType(
   o: Record<string, unknown>,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): EntityTypeDefinition {
   const props = parsePropSchema(o['props'], `entities.${type}`, file, diagnostics)
   const tags = Array.isArray(o['tags'])
@@ -432,7 +449,7 @@ function buildEntityType(
     : []
   const tables = parseTableSources(o['tables'], `entities.${type}`, file, diagnostics)
   const playBehavior = parsePlayBehavior(o['play_behavior'] ?? o['playBehavior'])
-  const entityTriggers = parseTriggerList(o['triggers'], file, diagnostics, type)
+  const entityTriggers = parseTriggerList(o['triggers'], file, diagnostics, type, packFunctions)
   const def: EntityTypeDefinition = {
     type,
     tags,
@@ -751,6 +768,7 @@ function parseTriggerList(
   file: string,
   diagnostics: LoadDiagnostic[],
   defaultSource: string,
+  packFunctions?: PackFunctionScope,
 ): Trigger[] {
   if (raw === undefined || raw === null) return []
   if (!Array.isArray(raw)) {
@@ -761,7 +779,7 @@ function parseTriggerList(
   for (const [i, item] of raw.entries()) {
     try {
       const trigger = parseTrigger(item, file, i, defaultSource)
-      for (const d of checkEffect(trigger.effect, { file })) {
+      for (const d of checkEffect(trigger.effect, { file, packFunctions })) {
         diagnostics.push({ ...d, message: `triggers[${i}].effect: ${d.message}` })
       }
       triggers.push(trigger)

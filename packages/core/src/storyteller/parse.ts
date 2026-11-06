@@ -13,6 +13,7 @@
 import { checkEffect } from '../checker/index.js'
 import { ParseError } from '../parser/error.js'
 import { parseEffect, yamlToEffect } from '../parser/index.js'
+import type { PackFunctionScope } from '../primitives/pack-scope.js'
 import type {
   Effect,
   Expression,
@@ -28,16 +29,18 @@ export function parseStorytellerFromDoc(
   doc: Record<string, unknown>,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Storyteller | undefined {
   const raw = doc['storyteller'] ?? doc['npc']
   if (raw === undefined || raw === null) return undefined
-  return parseStorytellerSection(raw, file, diagnostics)
+  return parseStorytellerSection(raw, file, diagnostics, packFunctions)
 }
 
 export function parseStorytellerSection(
   raw: unknown,
   file: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): Storyteller | undefined {
   const at = `${file}:storyteller`
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -54,7 +57,7 @@ export function parseStorytellerSection(
     } else {
       for (let i = 0; i < rawFlows.length; i++) {
         try {
-          flows.push(parseFlow(rawFlows[i], `${at}.flows[${i}]`, diagnostics))
+          flows.push(parseFlow(rawFlows[i], `${at}.flows[${i}]`, diagnostics, packFunctions))
         } catch (err) {
           pushCaught(diagnostics, file, err)
         }
@@ -120,7 +123,12 @@ function scriptedPolicy(
   }
 }
 
-function parseFlow(raw: unknown, at: string, diagnostics: LoadDiagnostic[]): StorytellerFlow {
+function parseFlow(
+  raw: unknown,
+  at: string,
+  diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
+): StorytellerFlow {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`${at} must be a mapping`)
   }
@@ -137,7 +145,7 @@ function parseFlow(raw: unknown, at: string, diagnostics: LoadDiagnostic[]): Sto
   }
 
   const when: Expression | null =
-    o['when'] === undefined ? null : parseNode(o['when'], `${at}.when`, diagnostics)
+    o['when'] === undefined ? null : parseNode(o['when'], `${at}.when`, diagnostics, packFunctions)
 
   const hasDo = o['do'] !== undefined
   const hasTable = o['table'] !== undefined
@@ -146,15 +154,16 @@ function parseFlow(raw: unknown, at: string, diagnostics: LoadDiagnostic[]): Sto
   }
 
   if (hasDo) {
-    return { on, chance, when, do: parseNode(o['do'], `${at}.do`, diagnostics) }
+    return { on, chance, when, do: parseNode(o['do'], `${at}.do`, diagnostics, packFunctions) }
   }
-  return { on, chance, when, do: null, table: parseTable(o['table'], `${at}.table`, diagnostics) }
+  return { on, chance, when, do: null, table: parseTable(o['table'], `${at}.table`, diagnostics, packFunctions) }
 }
 
 function parseTable(
   raw: unknown,
   at: string,
   diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
 ): StorytellerTableEntry[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error(`${at} must be a non-empty list of { weight, do }`)
@@ -167,13 +176,18 @@ function parseTable(
     const weight = typeof e['weight'] === 'number' ? e['weight'] : 1
     if (!(weight >= 0)) throw new Error(`${at}[${i}].weight must be >= 0`)
     if (e['do'] === undefined) throw new Error(`${at}[${i}] missing "do"`)
-    return { weight, do: parseNode(e['do'], `${at}[${i}].do`, diagnostics) }
+    return { weight, do: parseNode(e['do'], `${at}[${i}].do`, diagnostics, packFunctions) }
   })
 }
 
-function parseNode(raw: unknown, at: string, diagnostics: LoadDiagnostic[]): Effect {
+function parseNode(
+  raw: unknown,
+  at: string,
+  diagnostics: LoadDiagnostic[],
+  packFunctions?: PackFunctionScope,
+): Effect {
   const node = typeof raw === 'string' ? parseEffect(raw) : yamlToEffect(raw)
-  for (const d of checkEffect(node, { file: at })) {
+  for (const d of checkEffect(node, { file: at, packFunctions })) {
     diagnostics.push({ ...d, severity: 'warning', message: `${at}: ${d.message}` })
   }
   return node

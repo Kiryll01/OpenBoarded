@@ -25,5 +25,6 @@ export function emptyDefinition(overrides: Partial<GameDefinition> = {}): GameDe
     ...(overrides.board ? { board: overrides.board } : {}),
     ...(overrides.storyteller ? { storyteller: overrides.storyteller } : {}),
     ...(overrides.botInfo ? { botInfo: overrides.botInfo } : {}),
+    ...(overrides.packFunctions ? { packFunctions: overrides.packFunctions } : {}),
   }
 }
