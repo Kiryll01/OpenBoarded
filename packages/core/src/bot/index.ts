@@ -1,4 +1,4 @@
-export { weightedBot, pickWeighted, optionWeight } from './weighted.js'
+export { weightedBot, WeightedBot, pickWeighted, optionWeight } from './weighted.js'
 export type { WeightedBotOptions } from './weighted.js'
 export { buildBotView } from './view.js'
 export type { BotView, BotViewEnv } from './view.js'

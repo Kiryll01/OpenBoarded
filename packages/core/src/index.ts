@@ -148,6 +148,8 @@ export type {
   Playable,
 } from './play/session.js'
 
+export { hasBot, hasStoryteller, botFor, controllerFor } from './play/actors.js'
+export type { Decider, Bot, StorytellerBrain, Seated, HasBot, HasStoryteller } from './play/actors.js'
 export { undoLastAction, isUndoable } from './play/undo.js'
 
 export {
@@ -187,7 +189,7 @@ export { renderPlayerView } from './play/render.js'
 
 export { StorytellerRunner, parseStorytellerSection } from './storyteller/index.js'
 
-export { weightedBot, pickWeighted, optionWeight, buildBotView } from './bot/index.js'
+export { weightedBot, WeightedBot, pickWeighted, optionWeight, buildBotView } from './bot/index.js'
 export type { WeightedBotOptions, BotView } from './bot/index.js'
 
 export { cellIndex, dropInColumn, lineWinner, winningLines } from './board/grid.js'

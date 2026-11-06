@@ -9,6 +9,7 @@
 
 import { SeededRng } from '../rng.js'
 import type { DecisionOption, DecisionRequest } from '../types/decisions.js'
+import type { Bot } from '../play/actors.js'
 
 export interface WeightedBotOptions {
   /** Seeds the bot's own RNG, so a seed fixes every pick. Default `'bot'`. */
@@ -60,19 +61,36 @@ export function pickWeighted(
 }
 
 /**
+ * Stock bot: legal actions only, biased by `bot.weight` hints when present.
+ * Subclass it to add pack-specific rules (override `decide`, call `super`).
+ * One instance per game: it carries RNG state.
+ */
+export class WeightedBot implements Bot<unknown> {
+  protected readonly rng: SeededRng
+  private readonly mode: 'sample' | 'best'
+  private readonly defaultWeight: number
+
+  constructor(opts: WeightedBotOptions = {}) {
+    this.rng = new SeededRng(opts.seed ?? 'bot')
+    this.mode = opts.mode ?? 'sample'
+    this.defaultWeight = opts.defaultWeight ?? 1
+  }
+
+  decide(_view: unknown, request: DecisionRequest): unknown {
+    const options = (request.options ?? []).filter((o) => !o.disabled)
+    if (options.length === 0) throw new Error(`No legal actions for: ${request.prompt}`)
+    return pickWeighted(options, this.rng, this.mode, this.defaultWeight).value
+  }
+}
+
+/**
  * Build a bot decision function: legal actions only, biased by `bot.weight`
  * hints when present. Use as `new BotController(weightedBot({ seed }))`.
- * Create one bot per game: it carries RNG state.
+ * Create one bot per game: it carries RNG state. (Thin wrapper over `WeightedBot`.)
  */
 export function weightedBot(
   opts: WeightedBotOptions = {},
 ): (view: unknown, request: DecisionRequest) => unknown {
-  const rng = new SeededRng(opts.seed ?? 'bot')
-  const mode = opts.mode ?? 'sample'
-  const defaultWeight = opts.defaultWeight ?? 1
-  return (_view, request) => {
-    const options = (request.options ?? []).filter((o) => !o.disabled)
-    if (options.length === 0) throw new Error(`No legal actions for: ${request.prompt}`)
-    return pickWeighted(options, rng, mode, defaultWeight).value
-  }
+  const bot = new WeightedBot(opts)
+  return (view, request) => bot.decide(view, request)
 }

@@ -16,6 +16,7 @@ import type { GameEvent } from '../types/events.js'
 import { definePrimitive, getPrimitive } from '../primitives/registry.js'
 import { asString } from '../primitives/values.js'
 import { SeededRng } from '../rng.js'
+import type { StorytellerBrain } from '../play/actors.js'
 
 // ---------------------------------------------------------------------------
 // `fire_trigger(name)` — emit `custom:<name>` so triggers (and storyteller
@@ -78,6 +79,8 @@ export function matchesEvent(on: string, eventName: string): boolean {
 export interface StorytellerHost {
   engine: Engine
   seed: string
+  /** Pack-supplied decider; replaces the declared `policy` when present. */
+  brain?: StorytellerBrain
   note(line: string): void
   /** Log a completed storyteller run (e.g. a `game_ended` it caused). */
   logResult(result: EngineResult): void
@@ -206,6 +209,7 @@ export class StorytellerRunner {
   // -- Policy -----------------------------------------------------------------
 
   private answer(request: DecisionRequest): unknown {
+    if (this.host.brain) return this.host.brain.decide(this.host.engine.getState(), request)
     const policy = this.storyteller.policy
     const scripted =
       policy.kind === 'scripted' && this.scriptIndex < policy.script.length

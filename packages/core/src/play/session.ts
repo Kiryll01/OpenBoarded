@@ -131,11 +131,22 @@ export function driveUntil<TView, TValue, TGame extends Playable<TView>>(
 export class BotController<TView = unknown, TValue = unknown> implements Controller<TView, TValue> {
   readonly richView: boolean
 
+  private readonly decideFn: (view: TView, request: DecisionRequest) => TValue
+
+  /** Accepts a decide function, or a bot object (its `richView` is honoured). */
   constructor(
-    private readonly decideFn: (view: TView, request: DecisionRequest) => TValue,
+    decider:
+      | ((view: TView, request: DecisionRequest) => TValue)
+      | { decide(view: TView, request: DecisionRequest): TValue; richView?: boolean },
     opts: { richView?: boolean } = {},
   ) {
-    this.richView = opts.richView === true
+    if (typeof decider === 'function') {
+      this.decideFn = decider
+      this.richView = opts.richView === true
+    } else {
+      this.decideFn = (view, request) => decider.decide(view, request)
+      this.richView = opts.richView ?? decider.richView === true
+    }
   }
 
   decide(view: TView, request: DecisionRequest): TValue {

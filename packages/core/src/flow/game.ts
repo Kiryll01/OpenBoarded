@@ -25,6 +25,7 @@ import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
 import { StorytellerRunner, type FlowBoundary } from '../storyteller/runner.js'
 import { buildBotView, type BotView } from '../bot/view.js'
+import type { Bot, StorytellerBrain } from '../play/actors.js'
 
 export interface FlowGameOptions {
   definition: GameDefinition
@@ -38,6 +39,10 @@ export interface FlowGameOptions {
    * declared in flow step `options` with a `timing` are always included.
    */
   windowActions?: (ctx: WindowActionContext) => Action[]
+  /** The pack's own bot for non-human seats; hosts read it as `game.bot`. */
+  bot?: Bot<PlayerView>
+  /** Decides for the non-seated storyteller; replaces the YAML `policy:` when set. */
+  storyteller?: StorytellerBrain
 }
 
 export interface WindowActionContext {
@@ -55,6 +60,9 @@ export class FlowGame implements Playable<PlayerView> {
   readonly definition: GameDefinition
   readonly players: Seat[]
   readonly log: string[] = []
+  /** The pack's own bot, if it supplied one (see `HasBot`). */
+  readonly bot: Bot<PlayerView> | undefined
+  private readonly storytellerBrain: StorytellerBrain | undefined
   private readonly engine: Engine
   private readonly seed: string
   private readonly initialBindings: Record<string, unknown>
@@ -88,6 +96,8 @@ export class FlowGame implements Playable<PlayerView> {
     this.bindings = { ...this.initialBindings }
     this.engine = createEngine(opts.definition)
     this.windowActionProvider = opts.windowActions
+    this.bot = opts.bot
+    this.storytellerBrain = opts.storyteller
     this.declaredWindowActions = collectWindowTimedActions(opts.definition)
   }
 
@@ -105,6 +115,12 @@ export class FlowGame implements Playable<PlayerView> {
   get state(): { players: Seat[]; winner: Winner | null; ended: boolean; log: string[] } {
     const { winner, ended } = this.engine.getState()
     return { players: this.players, winner, ended, log: this.log }
+  }
+
+  /** Who the non-seated storyteller is (see `HasStoryteller`); null when the pack declares none. */
+  get storytellerInfo(): { id: string; name: string } | null {
+    const st = this.definition.storyteller
+    return st ? { id: st.id, name: st.name ?? st.id } : null
   }
 
   start(): DriveResult {
@@ -128,6 +144,7 @@ export class FlowGame implements Playable<PlayerView> {
       ? new StorytellerRunner(this.definition.storyteller, {
           engine: this.engine,
           seed: this.seed,
+          ...(this.storytellerBrain ? { brain: this.storytellerBrain } : {}),
           note: (line) => this.note(line),
           logResult: (result) => this.logEngineEvents(result),
           evalExpr: (expr, actor) => this.evalExpr(expr, actor),
