@@ -199,8 +199,24 @@ export { constantAt, ConstantError } from './constants.js'
 export { SeededRng } from './rng.js'
 export { ENGINE_VERSION } from './version.js'
 
-export { loadPack, PackError } from './pack/load.js'
+export { loadPack, PackError, runPackScripts } from './pack/load.js'
 export type { LoadedPack, PackManifest } from './pack/load.js'
+
+// --- Pack script sandbox (QuickJS lockdown, BOO-185) ------------------------
+
+export { QuickJsBox, SandboxError, DEFAULT_SANDBOX_LIMITS } from './sandbox/quickjs.js'
+export type { SandboxLimits, SandboxErrorKind } from './sandbox/quickjs.js'
+export { PackSandbox, transpileForSandbox, BASE_FACADE_MODULE } from './sandbox/pack-sandbox.js'
+export type {
+  PackSandboxOptions,
+  SandboxRegister,
+  SandboxRegistrationKind,
+} from './sandbox/pack-sandbox.js'
+export { loadPackScriptsSandboxed } from './sandbox/load.js'
+export type { SandboxedPackScripts, LoadPackScriptsOptions } from './sandbox/load.js'
+export { loadSandboxedPackRuntime } from './sandbox/pack-runtime.js'
+export type { SandboxPackRuntime, SandboxCreateGameOptions } from './sandbox/pack-runtime.js'
+export { registerIntoGlobalRegistry, sandboxRegisteredRules } from './sandbox/api.js'
 export { satisfies as versionSatisfies, parseVersion } from './pack/semver.js'
 
 export {

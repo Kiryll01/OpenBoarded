@@ -8,34 +8,17 @@
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import {
   botFor,
   BotController,
   drive,
   formatWinner,
   loadPack,
+  loadSandboxedPackRuntime,
   type Controller,
-  type DecisionRequest,
-  type Playable,
-  type Winner,
 } from '@boardsmith/core'
 import { HumanController } from './human.js'
-
-interface PackRuntime {
-  createGame: (opts: {
-    seed: string
-    /** Only set when the player passes --win-level; otherwise the pack's own rules decide. */
-    winLevel?: number
-    players: Array<{ id: string; name: string; kind: 'human' | 'bot' }>
-    gameDir: string
-  }) => Playable<unknown> & {
-    state: { players: Array<{ id: string; name: string }>; winner: Winner | null }
-  }
-  renderView: (view: unknown) => string
-  /** Optional: the game's own `bot` (or the default weighted bot) is used when absent. */
-  botDecide?: (view: unknown, request: DecisionRequest) => unknown
-}
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`)
@@ -67,27 +50,16 @@ function packDirFromArgs(): string {
   return path.resolve(here, '../../../packs/games/dungeon-crawl-like')
 }
 
-async function loadRuntime(scriptPath: string): Promise<PackRuntime> {
-  const mod = (await import(pathToFileURL(scriptPath).href)) as Partial<PackRuntime>
-  if (typeof mod.createGame !== 'function') {
-    throw new Error(`Pack script ${scriptPath} must export createGame()`)
-  }
-  if (typeof mod.renderView !== 'function') {
-    throw new Error(`Pack script ${scriptPath} must export renderView()`)
-  }
-  return {
-    createGame: mod.createGame,
-    renderView: mod.renderView,
-    ...(typeof mod.botDecide === 'function' ? { botDecide: mod.botDecide } : {}),
-  }
-}
-
 async function main(): Promise<void> {
   const packDir = packDirFromArgs()
   const pack = loadPack(packDir)
-  const script = pack.scriptPaths[0]
-  if (!script) throw new Error(`Pack "${pack.manifest.id}" has no scripts to run yet`)
-  const runtime = await loadRuntime(script)
+  // Pack scripts run inside the QuickJS lockdown sandbox (BOO-185) — the CLI
+  // never import()s untrusted pack code into its own process.
+  const runtime = await loadSandboxedPackRuntime(pack)
+  if (!runtime.renderView) {
+    throw new Error(`Pack "${pack.manifest.id}" script must export renderView()`)
+  }
+  const renderView = runtime.renderView
 
   const seed = arg('seed', `live-${Date.now()}`)
   const winLevelArg = arg('win-level', '')
@@ -114,7 +86,7 @@ async function main(): Promise<void> {
   const botBrain = botFor(game, runtime.botDecide, seed)
   const bot = new BotController(botBrain)
   const human = new HumanController({
-    render: runtime.renderView,
+    render: renderView,
     fallback: (view, request) => botBrain.decide(view, request),
   })
   const controllers: Record<string, Controller> = {}
@@ -131,7 +103,7 @@ async function main(): Promise<void> {
 
   const result = await drive(game, controllers)
   const viewer = game.state.players[0]?.id ?? 'you'
-  console.log(runtime.renderView(game.view(viewer)))
+  console.log(renderView(game.view(viewer)))
   console.log()
   if (result.winner?.kind === 'all') {
     console.log('Everyone wins.')
@@ -143,6 +115,7 @@ async function main(): Promise<void> {
   } else {
     console.log('No winner.')
   }
+  runtime.dispose()
 }
 
 main().catch((err) => {
