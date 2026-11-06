@@ -110,6 +110,60 @@ export type { PackFunctionScope } from './primitives/pack-scope.js'
 export { registerBuiltins } from './primitives/builtins.js'
 export { skip, reverse, lastRound } from './primitives/turn.js'
 
+// --- Rule authoring (public API, BOO-184) -----------------------------------
+//
+// defineRule declares a pure, named rule function whose read-only context is
+// plain data in, plain data out (sandboxable, BOO-185). The helpers are the
+// TypeScript counterpart of the built-in query primitives — one
+// implementation shared by both.
+
+export { defineRule, createRuleContext, PurityError } from './rules/index.js'
+export type {
+  RuleDefinition,
+  RuleOptions,
+  RuleContext,
+  RuleContextInput,
+  RuleView,
+} from './rules/index.js'
+export {
+  boardTiles,
+  boardEdges,
+  boardVertices,
+  neighbors,
+  adjacentTiles,
+  adjacentVertices,
+  adjacentEdges,
+  boardDistance,
+  edgeEnds,
+  edgeProp,
+  zone,
+  zones,
+  contents,
+  isEmpty,
+  entities,
+  entitiesAt,
+  occupied,
+  ownerAt,
+  spaceOf,
+  ownedBy,
+  where,
+  propOf,
+  typeProp,
+  templates,
+  players,
+  ruleValue,
+  round,
+  paymentGroups,
+  canPay,
+} from './rules/index.js'
+export type {
+  PaymentGroup,
+  PaymentGroups,
+  PaymentQuery,
+  SeatRecord,
+  SeatStatus,
+} from './rules/index.js'
+
 // --- Parse / check / load -------------------------------------------------
 
 export { parseEffect, parseExpression, ParseError } from './parser/index.js'

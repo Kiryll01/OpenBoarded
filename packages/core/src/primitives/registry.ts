@@ -56,6 +56,10 @@ export interface PrimitiveDef {
   // Accept arbitrary extra named arguments (`fire_trigger(outbreak, city: c)`);
   // the primitive reads them from `args` by name.
   openArgs?: boolean
+  // True for definitions created with defineRule (BOO-184): the function is
+  // read-only — it never emits events, asks decisions or fizzles, so it is
+  // safe in `when:` conditions, filters and (later) the sandbox.
+  pure?: boolean
   // The actual implementation, called by the interpreter.
   run(ctx: PrimitiveContext, args: Record<string, unknown>): unknown
 }

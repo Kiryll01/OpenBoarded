@@ -1,7 +1,12 @@
-import type { Entity } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
 import { ownerOfSpace } from '../spaces.js'
-import { asNumber, asString, isTruthy, valueOf } from './values.js'
+import { asNumber, asString } from './values.js'
+import {
+  canPay,
+  paymentGroups,
+  type PaymentGroup,
+  type PaymentQuery,
+} from '../rules/helpers.js'
 
 /**
  * pay(n, from, matching, wilds?, to?, only?)
@@ -19,75 +24,20 @@ import { asNumber, asString, isTruthy, valueOf } from './values.js'
  * - Emits `custom:cost_paid` after moving the cards to `to` (or first pile space found).
  *
  * can_pay(n, from, matching, wilds?, only?) is the same check without paying.
+ *
+ * Both are thin wrappers over the typed helpers `paymentGroups` / `canPay`
+ * (BOO-184) — one implementation, callable from TypeScript rules directly.
  */
-interface PayGroup {
-  label: string
-  value: string
-  entities: Entity[]
-}
 
-/** Every way to pay `n` cards of one `matching` value, topped up with wilds. */
-function payGroups(
-  ctx: PrimitiveContext,
-  args: Record<string, unknown>,
-): { n: number; fromSpace: string; matchingKey: string; groups: PayGroup[] } {
-  const n = Math.floor(asNumber(args['n']))
-  const fromSpace = asString(args['from'])
-  const matchingKey = asString(args['matching'])
-  const wildsTag = args['wilds'] !== undefined ? asString(args['wilds']) : null
-  const onlyArg = args['only']
-  const only: Set<string> | null =
-    onlyArg === undefined || onlyArg === null || onlyArg === ''
-      ? null
-      : Array.isArray(onlyArg)
-        ? new Set(onlyArg.map((v) => asString(valueOf(v))))
-        : isTruthy(onlyArg)
-          ? new Set([asString(valueOf(onlyArg))])
-          : null
-
-  const spaceState = ctx.state.spaces.get(fromSpace)
-  const entityIds = spaceState?.entities ?? []
-
-  const wilds: Entity[] = []
-  const byValue = new Map<string, Entity[]>()
-
-  for (const id of entityIds) {
-    const entity = ctx.state.entities.get(id)
-    if (!entity) continue
-    if (wildsTag !== null && entity.tags.includes(wildsTag)) {
-      wilds.push(entity)
-    } else {
-      const val = entity.props[matchingKey]
-      if (val === undefined || val === null) continue
-      const key = String(val)
-      const group = byValue.get(key) ?? []
-      group.push(entity)
-      byValue.set(key, group)
-    }
+/** Translate evaluated primitive args into a typed PaymentQuery. */
+function queryFromArgs(args: Record<string, unknown>): PaymentQuery {
+  return {
+    n: asNumber(args['n']),
+    from: asString(args['from']),
+    matching: asString(args['matching']),
+    ...(args['wilds'] !== undefined ? { wilds: asString(args['wilds']) } : {}),
+    ...(args['only'] !== undefined ? { only: args['only'] } : {}),
   }
-
-  // For each value, build a group of n cards using typed + wilds as fill.
-  const groups: PayGroup[] = []
-
-  for (const [colorValue, colorCards] of byValue) {
-    if (only !== null && !only.has(colorValue)) continue
-    const needed = n - colorCards.length
-    if (needed > wilds.length) continue
-    const group = [
-      ...colorCards.slice(0, n),
-      ...wilds.slice(0, Math.max(0, needed)),
-    ]
-    if (group.length >= n) {
-      groups.push({ label: colorValue, value: colorValue, entities: group.slice(0, n) })
-    }
-  }
-
-  // Wilds-only group (only needed when no typed group was found).
-  if (groups.length === 0 && wilds.length >= n) {
-    groups.push({ label: 'wild', value: 'wild', entities: wilds.slice(0, n) })
-  }
-
-  return { n, fromSpace, matchingKey, groups }
 }
 
 const CHECK_PARAMS = {
@@ -115,13 +65,13 @@ export function registerCostPrimitives(): void {
     returns: { kind: 'any' },
     isPausePoint: true,
     run(ctx, args) {
-      const { n, fromSpace, matchingKey, groups: validGroups } = payGroups(ctx, args)
+      const { n, fromSpace, matchingKey, groups: validGroups } = paymentGroups(ctx, queryFromArgs(args))
 
       if (validGroups.length === 0) {
         ctx.fizzle()
       }
 
-      let chosen: PayGroup
+      let chosen: PaymentGroup
 
       if (validGroups.length === 1) {
         chosen = validGroups[0]!
@@ -171,7 +121,7 @@ export function registerCostPrimitives(): void {
     name: 'can_pay',
     params: CHECK_PARAMS,
     returns: { kind: 'boolean' },
-    run: (ctx, args) => payGroups(ctx, args).groups.length > 0,
+    run: (ctx, args) => canPay(ctx, queryFromArgs(args)),
   })
 }
 

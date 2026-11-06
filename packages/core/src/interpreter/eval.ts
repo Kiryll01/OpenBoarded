@@ -6,7 +6,7 @@ import { resolvePrimitive } from '../primitives/pack-scope.js'
 import { EventLog } from '../events/log.js'
 import { SeededRng } from '../rng.js'
 import { computeStat } from '../stats.js'
-import { FizzleSignal, PauseError } from './signals.js'
+import { FizzleSignal, PauseError, PurityError } from './signals.js'
 
 export interface EvalEnv {
   state: GameState
@@ -18,6 +18,11 @@ export interface EvalEnv {
   /** Answers already recorded for this effect (replay). */
   recorded: DecisionAnswer['value'][]
   askIndex: { n: number }
+  /**
+   * True when evaluating a read-only context (`when:` conditions, filters —
+   * BOO-184, epic decision 6): emit, ask and fizzle throw PurityError.
+   */
+  pure?: boolean
 }
 
 const effectStrategies = new Map<string, (node: EffectNode, env: EvalEnv) => unknown>()
@@ -106,7 +111,7 @@ function isDeferredExpr(type: ParamType): boolean {
 }
 
 function makeContext(env: EvalEnv): PrimitiveContext {
-  return new EvalContext(env)
+  return env.pure === true ? new PureEvalContext(env) : new EvalContext(env)
 }
 
 /**
@@ -190,6 +195,26 @@ class EvalContext implements PrimitiveContext {
       return evalNode(expr, { ...env, bindings: { ...env.bindings, ...bindings } })
     }
     return evalNode(expr, env)
+  }
+}
+
+/**
+ * The context used for read-only evaluation (`when:` conditions, filters):
+ * everything EvalContext offers, except the effectful operations throw
+ * PurityError so a condition can never emit events, pause for a decision or
+ * fizzle its way out (BOO-184, epic decision 6).
+ */
+class PureEvalContext extends EvalContext {
+  override emit(): void {
+    throw new PurityError('emit')
+  }
+
+  override ask(): DecisionAnswer['value'] {
+    throw new PurityError('ask')
+  }
+
+  override fizzle(): never {
+    throw new PurityError('fizzle')
   }
 }
 
