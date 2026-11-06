@@ -9,10 +9,10 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  botFor,
   BotController,
   driveSync,
   formatWinner,
-  weightedBot,
   loadPack,
   type Controller,
   type DecisionRequest,
@@ -104,8 +104,8 @@ async function main(): Promise<void> {
       const game = script.createGame({ seed, players, gameDir: pack.dir })
       const ids = game.state.players.map((p) => p.id)
       const controllers: Record<string, Controller> = {}
-      // Pack bot if it ships one; otherwise legal actions biased by YAML `bot.weight` hints (D20).
-      const bot = new BotController(script.botDecide ?? weightedBot({ seed }))
+      // The game's own bot, else the pack's `botDecide`, else legal actions biased by YAML `bot.weight` hints (D20).
+      const bot = new BotController(botFor(game, script.botDecide, seed))
       for (const id of ids) controllers[id] = bot
 
       const result = driveSync(game, controllers, {

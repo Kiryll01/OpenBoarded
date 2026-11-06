@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  botFor,
   BotController,
   drive,
   formatWinner,
@@ -32,7 +33,8 @@ interface PackRuntime {
     state: { players: Array<{ id: string; name: string }>; winner: Winner | null }
   }
   renderView: (view: unknown) => string
-  botDecide: (view: unknown, request: DecisionRequest) => unknown
+  /** Optional: the game's own `bot` (or the default weighted bot) is used when absent. */
+  botDecide?: (view: unknown, request: DecisionRequest) => unknown
 }
 
 function arg(name: string, fallback: string): string {
@@ -73,13 +75,10 @@ async function loadRuntime(scriptPath: string): Promise<PackRuntime> {
   if (typeof mod.renderView !== 'function') {
     throw new Error(`Pack script ${scriptPath} must export renderView()`)
   }
-  if (typeof mod.botDecide !== 'function') {
-    throw new Error(`Pack script ${scriptPath} must export botDecide()`)
-  }
   return {
     createGame: mod.createGame,
     renderView: mod.renderView,
-    botDecide: mod.botDecide,
+    ...(typeof mod.botDecide === 'function' ? { botDecide: mod.botDecide } : {}),
   }
 }
 
@@ -111,10 +110,12 @@ async function main(): Promise<void> {
   ]
 
   const game = runtime.createGame({ seed, ...(winLevel !== undefined ? { winLevel } : {}), players, gameDir: pack.dir })
-  const bot = new BotController(runtime.botDecide)
+  // The game's own bot first, then the pack's legacy `botDecide`, then the hint-weighted default.
+  const botBrain = botFor(game, runtime.botDecide, seed)
+  const bot = new BotController(botBrain)
   const human = new HumanController({
     render: runtime.renderView,
-    fallback: runtime.botDecide,
+    fallback: (view, request) => botBrain.decide(view, request),
   })
   const controllers: Record<string, Controller> = {}
   for (const p of game.state.players) {
