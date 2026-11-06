@@ -2,16 +2,18 @@
  * Load a game pack from a directory (D26).
  * Reads pack.yaml, checks the engine range, resolves entry and script paths.
  * `loadPack` does not execute pack scripts.
- * `runPackScripts` executes them in a sandbox (BOO-165).
+ * `runPackScripts` executes them in the QuickJS lockdown sandbox (BOO-185,
+ * replacing the BOO-165 node:vm sketch — node:vm is not a security boundary).
  */
 
 import { readFileSync } from 'node:fs'
-import vm from 'node:vm'
 import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { ENGINE_VERSION } from '../version.js'
 import { satisfies } from './semver.js'
-import { buildSandboxContext } from '../sandbox/api.js'
+import { registerIntoGlobalRegistry } from '../sandbox/api.js'
+import { loadPackScriptsSandboxed, type SandboxedPackScripts } from '../sandbox/load.js'
+import type { SandboxRegister } from '../sandbox/pack-sandbox.js'
 
 export class PackError extends Error {
   constructor(message: string) {
@@ -69,36 +71,29 @@ export function loadPack(packDir: string, engineVersion = ENGINE_VERSION): Loade
 }
 
 /**
- * Execute the `scripts:` entries from a loaded pack inside a sandbox.
+ * Execute the `scripts:` entries from a loaded pack inside the QuickJS
+ * lockdown sandbox (BOO-185).
  *
- * Each script runs in a fresh Node.js vm context that exposes only the
- * documented pack API (`definePrimitive`, read-only state accessors, `onEvent`).
- * Scripts cannot use `import`, `require`, or any engine-internal reference —
- * those identifiers simply do not exist in the context, so any attempt throws
- * a clear ReferenceError wrapped in a PackError.
+ * Scripts are TypeScript-compiled, then run in a WASM QuickJS interpreter
+ * with no `require`, no imports outside the pack's own files plus the
+ * `@boardsmith/core` facade (`definePrimitive` / `defineRule`), no
+ * filesystem, network, clock or unseeded randomness — enforced by the
+ * sandbox, not by the guest's cooperation. CPU, memory and stack limits
+ * apply (see sandbox/quickjs.ts).
  *
- * TypeScript scripts (.ts) are read as raw source.  Callers that need
- * TypeScript compilation should transpile first and pass the compiled output;
- * for this milestone only plain-JS script bodies are supported in the sandbox.
+ * Registrations are delivered through `opts.register` (BOO-183 coordination:
+ * pass a per-pack scope here once BOO-186 lands); by default they go to the
+ * engine's global registry via `registerIntoGlobalRegistry`.
+ *
+ * Async because loading the WASM module is async; calling into the returned
+ * sandbox afterwards is synchronous. The caller owns the returned handle
+ * and must `dispose()` it when the pack's functions are no longer needed.
  */
-export function runPackScripts(pack: LoadedPack): void {
-  const context = buildSandboxContext()
-  const sandbox = vm.createContext(context)
-
-  for (const scriptPath of pack.scriptPaths) {
-    let source: string
-    try {
-      source = readFileSync(scriptPath, 'utf8')
-    } catch {
-      throw new PackError(`Cannot read script: ${scriptPath}`)
-    }
-    try {
-      vm.runInContext(source, sandbox, { timeout: 5000, filename: scriptPath })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      throw new PackError(`Script "${scriptPath}" failed in sandbox: ${message}`)
-    }
-  }
+export async function runPackScripts(
+  pack: LoadedPack,
+  opts: { register?: SandboxRegister } = {},
+): Promise<SandboxedPackScripts> {
+  return loadPackScriptsSandboxed(pack, { register: opts.register ?? registerIntoGlobalRegistry() })
 }
 
 function parseManifest(raw: unknown, file: string): PackManifest {

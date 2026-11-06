@@ -7,30 +7,16 @@
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import {
   botFor,
   BotController,
   driveSync,
   formatWinner,
   loadPack,
+  loadSandboxedPackRuntime,
   type Controller,
-  type DecisionRequest,
-  type Playable,
-  type Winner,
 } from '@boardsmith/core'
-
-interface PackScript {
-  createGame: (opts: {
-    seed: string
-    players: Array<{ id: string; name: string; kind: 'human' | 'bot' }>
-    gameDir?: string
-    winLevel?: number
-  }) => Playable<unknown> & {
-    state: { players: Array<{ id: string; name: string }> }
-  }
-  botDecide?: (view: unknown, request: DecisionRequest) => unknown
-}
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`)
@@ -58,25 +44,12 @@ function packDirFromArgs(): string {
   return path.resolve(here, '../../../packs/games/tic-tac-toe')
 }
 
-async function loadScript(scriptPath: string): Promise<PackScript> {
-  const mod = (await import(pathToFileURL(scriptPath).href)) as Partial<PackScript>
-  if (typeof mod.createGame !== 'function') {
-    throw new Error(`Pack script ${scriptPath} must export createGame()`)
-  }
-  return {
-    createGame: mod.createGame,
-    ...(typeof mod.botDecide === 'function' ? { botDecide: mod.botDecide } : {}),
-  }
-}
-
 async function main(): Promise<void> {
   const packDir = packDirFromArgs()
   const pack = loadPack(packDir)
-  const scriptPath = pack.scriptPaths[0]
-  if (!scriptPath) {
-    throw new Error(`Pack "${pack.manifest.id}" has no scripts — YAML-only packs not yet supported by sim`)
-  }
-  const script = await loadScript(scriptPath)
+  // Pack scripts run inside the QuickJS lockdown sandbox (BOO-185) — the CLI
+  // never import()s untrusted pack code into its own process.
+  const script = await loadSandboxedPackRuntime(pack)
 
   const runs = Math.max(1, Number(arg('runs', '1000')))
   const baseSeed = arg('seed', 'sim')
@@ -140,6 +113,7 @@ async function main(): Promise<void> {
     console.log(`  ${label.padEnd(20)} ${String(count).padStart(6)}  (${pct}%)`)
   }
   if (sorted.length === 0) console.log('  (none)')
+  script.dispose()
 }
 
 main().catch((err) => {
