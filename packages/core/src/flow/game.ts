@@ -697,6 +697,10 @@ export class FlowGame implements Playable<PlayerView> {
         rng: new SeededRng(state.seed),
         recorded: [],
         askIndex: { n: 0 },
+        // when: conditions and filters are read-only (BOO-184, epic
+        // decision 6): emit, ask and fizzle throw PurityError, which this
+        // catch turns into `onError` — a condition can never change the game.
+        pure: true,
       })
     } catch {
       return onError

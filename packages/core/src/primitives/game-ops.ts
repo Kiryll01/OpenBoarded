@@ -10,41 +10,19 @@
  *                             a public line in the game log. `{path}` is looked up
  *                             like any identifier, `{}` takes the next argument;
  *                             seat ids show as names, entities by their name
+ *
+ * `players`, `rule` and `round` are thin wrappers over the typed helpers in
+ * ../rules/helpers.js (BOO-184) — one implementation.
  */
 
-import type { EffectNode, Entity } from '../types/concepts.js'
-import type { Player } from '../types/state.js'
+import type { EffectNode } from '../types/concepts.js'
 import { definePrimitive, getPrimitive, type PrimitiveContext } from './registry.js'
 import { asString, isEntity } from './values.js'
+import { players, round, ruleValue } from '../rules/helpers.js'
 
-export type SeatStatus = 'active' | 'eliminated' | 'all'
-
-/** A seat as an entity-like record so `p.id`, `p.props.name` and `getStat(p, …)` work. */
-export function seatRecord(p: Player): Entity & { name: string; status: Player['status'] } {
-  return {
-    id: p.id,
-    type: 'player',
-    tags: [],
-    props: { name: p.name, status: p.status },
-    space: '',
-    owner: null,
-    name: p.name,
-    status: p.status,
-  }
-}
-
-export function seatsWithStatus(ctx: PrimitiveContext, status: SeatStatus): Player[] {
-  return ctx.state.players.filter((p) =>
-    status === 'all' ? true : status === 'eliminated' ? p.status === 'eliminated' : p.status === 'active',
-  )
-}
-
-export function parseSeatStatus(raw: unknown): SeatStatus {
-  if (raw === undefined) return 'active'
-  const s = asString(raw)
-  if (s === 'active' || s === 'eliminated' || s === 'all') return s
-  throw new Error(`Unknown seat status "${s}" (expected active, eliminated or all)`)
-}
+// Re-exported for existing engine internals (space ops, flow helpers).
+export { parseSeatStatus, seatRecord, seatsWithStatus } from '../rules/helpers.js'
+export type { SeatStatus } from '../rules/helpers.js'
 
 const LOG_ARGS = ['a', 'b', 'c', 'd'] as const
 
@@ -55,27 +33,21 @@ export function registerGameOps(): void {
     name: 'players',
     params: { status: { type: { kind: 'string' }, optional: true } },
     returns: { kind: 'list', of: { kind: 'any' } },
-    run: (ctx, args) => seatsWithStatus(ctx, parseSeatStatus(args['status'])).map(seatRecord),
+    run: (ctx, args) => players(ctx, args['status'] === undefined ? undefined : asString(args['status'])),
   })
 
   definePrimitive({
     name: 'rule',
     params: { id: { type: { kind: 'string' } } },
     returns: { kind: 'any' },
-    run(ctx, args) {
-      const id = asString(args['id'])
-      if (!ctx.definition.ruleDefinitions.some((r) => r.id === id)) {
-        throw new Error(`Unknown rule "${id}" (declare it under rules: in game.yaml)`)
-      }
-      return ctx.getRule(id)
-    },
+    run: (ctx, args) => ruleValue(ctx, asString(args['id'])),
   })
 
   definePrimitive({
     name: 'round',
     params: {},
     returns: { kind: 'number' },
-    run: (ctx) => ctx.state.flowState.round,
+    run: (ctx) => round(ctx),
   })
 
   definePrimitive({

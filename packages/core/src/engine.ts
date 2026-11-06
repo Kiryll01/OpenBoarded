@@ -414,6 +414,8 @@ class EngineImpl implements Engine {
         rng: this.rng,
         recorded: [],
         askIndex: { n: 0 },
+        // Trigger when: conditions are read-only too (BOO-184, epic decision 6).
+        pure: true,
       })
       return Boolean(result)
     } catch {
