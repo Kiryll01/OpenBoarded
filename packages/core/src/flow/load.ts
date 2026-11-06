@@ -36,8 +36,9 @@ export function attachFlow(result: LoadResult, text: string, file = '<yaml>'): L
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result
   const doc = raw as Record<string, unknown>
   const diagnostics: LoadDiagnostic[] = []
-  const flow = parseFlowSection(doc['flow'], file, diagnostics)
-  const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics)
+  const packFunctions = result.definition.packFunctions
+  const flow = parseFlowSection(doc['flow'], file, diagnostics, packFunctions)
+  const subflows = parseSubflowsSection(doc['subflows'], file, diagnostics, packFunctions)
   result.definition.flow = flow
   result.definition.subflows = subflows
   result.definition.windowDefinitions = parseWindowsSection(doc['windows'], file, diagnostics)

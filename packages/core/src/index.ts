@@ -91,6 +91,21 @@ export {
   getPrimitive,
   listPrimitives,
 } from './primitives/registry.js'
+export type {
+  ParamSchema,
+  ParamType,
+  PrimitiveContext,
+  PrimitiveDef,
+} from './primitives/registry.js'
+
+// Per-pack function scopes (BOO-183): pack scripts register here, never globally.
+export {
+  createPackFunctionScope,
+  listVisiblePrimitives,
+  registerPackFunction,
+  resolvePrimitive,
+} from './primitives/pack-scope.js'
+export type { PackFunctionScope } from './primitives/pack-scope.js'
 
 export { registerBuiltins } from './primitives/builtins.js'
 export { skip, reverse, lastRound } from './primitives/turn.js'
@@ -100,6 +115,7 @@ export { skip, reverse, lastRound } from './primitives/turn.js'
 export { parseEffect, parseExpression, ParseError } from './parser/index.js'
 export {
   checkEffect,
+  checkPackFunctions,
   registerEffectCheckStrategy,
   registerTypeCompatibility,
 } from './checker/index.js'

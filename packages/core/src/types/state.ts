@@ -70,6 +70,9 @@ export interface GameDefinition {
   winner: import('./concepts.js').Expression
   /** Game-level constraints (e.g. deny gain_level except from kill). */
   constraints: import('../constraints/types.js').GameConstraint[]
+  // Functions that belong to this pack only (BOO-183): a fresh scope per pack
+  // load, looked up before the global built-ins. Absent for hand-built defs.
+  packFunctions?: import('../primitives/pack-scope.js').PackFunctionScope
 }
 
 export interface EntityTypeDefinition {
