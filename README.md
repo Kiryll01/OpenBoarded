@@ -4,7 +4,7 @@
 
 Games are not compiled into the engine. They are **downloadable packs**: YAML rules, card data, and optional TypeScript for operations the language cannot say yet. A website can host those packs; this repo is the runtime that loads them.
 
-Deep dive: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) · Decisions: [DECISIONS.md](./DECISIONS.md) · Roadmap: [PLAN.md](./PLAN.md)
+Deep dive: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) · Embedding (git install, browser entry, saves): [docs/EMBEDDING.md](./docs/EMBEDDING.md) · Decisions: [DECISIONS.md](./DECISIONS.md) · Roadmap: [PLAN.md](./PLAN.md)
 
 ---
 
@@ -123,7 +123,7 @@ directory:
       core/            engine: pack loader, parser, checker, interpreter, primitives,
                        events, stats, flow runner, drive loop, views, RNG, sandbox
       cli/             terminal client (play / check / sim — owns no game rules)
-    docs/              ARCHITECTURE.md, CROSS_GAME_SURVEY.md
+    docs/              ARCHITECTURE.md, EMBEDDING.md, CROSS_GAME_SURVEY.md
   boardsmith-packs/    ← content, outside this repo
     games/             packs: dungeon-crawl-like, tic-tac-toe, hue-clash,
                        court-whisper, rail-links, containment, settlers-like (sketch)

@@ -169,6 +169,8 @@ Consequences that fall out for free:
 
 The cost is that primitives must be pure with respect to outside I/O — they may only touch state through the context they are given. The `FizzleSignal` covers the "abort cleanly" case (e.g. `choose` with no options).
 
+The same property gives saves: a save is the seed plus the answers, and loading replays them (`recordGame`, `loadSave`; format in [EMBEDDING.md](./EMBEDDING.md#save-and-load)).
+
 ---
 
 ## Events, triggers, and hidden information

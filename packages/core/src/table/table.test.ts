@@ -3,8 +3,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { loadGameYamlSync } from '../loader.js'
-import { loadYamlTable, titleFromId } from './load.js'
+import { loadGameYamlSync, loadYamlTable } from '../node/load.js'
+import { titleFromId } from './load.js'
 
 test('titleFromId drops class/race noise words', () => {
   assert.equal(titleFromId('class_wizard'), 'Wizard')

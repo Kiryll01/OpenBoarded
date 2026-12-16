@@ -9,6 +9,7 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "skipLibCheck": true,
+    "customConditions": ["boardsmith-source"],
     "noEmit": true,
     "rootDir": "src"
   },

@@ -1,17 +1,16 @@
 /**
  * YAML loader and checker entry point.
  *
- * loadGameYaml() parses a game directory and returns a validated
- * GameDefinition, or throws a structured list of errors.
+ * loadGameYamlText() parses game.yaml text and returns a validated
+ * GameDefinition, or throws a structured list of errors. Reading from disk
+ * (loadGameYaml, loadGameYamlSync) is Node-only: see node/load.ts. This file
+ * imports nothing from Node, so the browser entry can use it (BOO-336).
  *
  * The two-stage pipeline (DECISIONS.md D5):
  *   1. PARSE  — YAML text → raw AST nodes
  *   2. CHECK  — validate names, types, and primitive signatures at load time
  */
 
-import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { checkEffect, checkPackFunctions } from './checker/index.js'
 import { parseGameConstraints } from './constraints/parse.js'
@@ -33,7 +32,8 @@ import { parseBotSection } from './bot/parse.js'
 import { parseConstants } from './constants.js'
 import { ParseError } from './parser/error.js'
 import { parseEffect, parseExpression, yamlToEffect } from './parser/index.js'
-import { loadYamlTable, TableLoadError } from './table/index.js'
+import { parseYamlTable, TableLoadError } from './table/index.js'
+import { fileAccess, posixDirname, type FileAccess } from './files.js'
 import type { EffectNode, Expression, Rule, RuleValue, Space, SpaceType, SpaceVisibility, Trigger } from './types/concepts.js'
 import type {
   EntityTableSource,
@@ -69,25 +69,12 @@ export interface LoadGameOptions {
    * attaches it to the definition. A fresh empty scope is created when omitted.
    */
   packFunctions?: PackFunctionScope
-}
-
-/**
- * Load and validate a game from a directory path.
- *
- * Expects the directory to contain at least a `game.yaml` file.
- * Fills spaces, stats, rules, entity types/templates, setup, and end AST.
- */
-export async function loadGameYaml(gameDir: string): Promise<LoadResult> {
-  const file = path.join(gameDir, 'game.yaml')
-  const text = await readFile(file, 'utf8')
-  return loadGameYamlText(text, file, { gameDir })
-}
-
-/** Sync variant for pack scripts that construct games in constructors. */
-export function loadGameYamlSync(gameDir: string): LoadResult {
-  const file = path.join(gameDir, 'game.yaml')
-  const text = readFileSync(file, 'utf8')
-  return loadGameYamlText(text, file, { gameDir })
+  /**
+   * How table files named in game.yaml are read (BOO-336). Defaults to the
+   * access the entry installed: `node:fs` for `@boardsmith/core`, none for
+   * `@boardsmith/core/browser` (pass `memoryFiles({...})` there).
+   */
+  files?: FileAccess
 }
 
 export function loadGameYamlText(
@@ -142,8 +129,9 @@ export function loadGameYamlText(
   const botInfo = parseBotSection(doc, file, diagnostics, packFunctions)
   const constants = parseConstants(doc['constants'], file, diagnostics)
 
-  const gameDir = options.gameDir ?? path.dirname(file)
-  const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics)
+  const files = fileAccess(options.files)
+  const gameDir = options.gameDir ?? (files ? files.dirname(file) : posixDirname(file))
+  const entityTemplates = loadEntityTables(entityTypes, tableJobs, gameDir, diagnostics, files)
 
   const errors = diagnostics.filter((d) => d.severity === 'error')
   if (errors.length > 0) throw loadError(errors)
@@ -564,16 +552,32 @@ function loadEntityTables(
   jobs: TableJob[],
   gameDir: string,
   diagnostics: LoadDiagnostic[],
+  files: FileAccess | undefined,
 ): EntityTemplate[] {
   const templates: EntityTemplate[] = []
   const seen = new Set<string>()
   for (const job of jobs) {
     const def = entityTypes[job.entityType]
     if (!def) continue
-    const file = path.resolve(gameDir, job.source.file)
+    if (!files) {
+      diagnostics.push({
+        severity: 'error',
+        file: job.source.file,
+        message: `Cannot read table ${job.source.file}: no file access in this build (pass \`files\`, e.g. memoryFiles({...}))`,
+      })
+      continue
+    }
+    const file = files.resolve(gameDir, job.source.file)
     try {
-      const rows = loadYamlTable(
-        file,
+      let text: string
+      try {
+        text = files.readText(file)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        throw new TableLoadError(`Cannot read table ${file}: ${message}`)
+      }
+      const rows = parseYamlTable(
+        text,
         { type: job.entityType, props: def.props, tags: def.tags },
         { defaults: job.source.defaults ?? {}, at: file },
       )
