@@ -17,6 +17,7 @@ import { parseEffect } from './parser/index.js'
 import { checkEffect } from './checker/index.js'
 import { evalEffect, statValue } from './interpreter/eval.js'
 import { FizzleSignal, PauseError } from './interpreter/signals.js'
+import { checkAnswer } from './decision-check.js'
 import { SeededRng } from './rng.js'
 import { cloneState } from './state/clone.js'
 import { evaluateEndCondition } from './end-condition/evaluate.js'
@@ -228,6 +229,7 @@ class EngineImpl implements Engine {
     if (answer.player !== pending.player) {
       throw new Error(`Answer player "${answer.player}" does not match pending decision "${pending.player}"`)
     }
+    checkAnswer(pending, answer.value)
     this.recorded.push(answer.value)
     return this.continueEffect()
   }

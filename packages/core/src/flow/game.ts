@@ -15,6 +15,7 @@ import {
   toDecisionOptions,
 } from '../constraints/evaluate.js'
 import { createEngine, type Engine, type EngineResult } from '../engine.js'
+import { refuseOptionAnswer } from '../decision-check.js'
 import { matchOption, option, type Seat } from '../play/generator.js'
 import type { DriveResult, Playable } from '../play/session.js'
 import type { Action, Effect, Expression, Phase, Step, SubflowDefinition } from '../types/concepts.js'
@@ -205,9 +206,7 @@ export class FlowGame implements Playable<PlayerView> {
       (request.options ?? []).filter((o) => !o.disabled),
       raw,
     )
-    if (!matched) {
-      return this.result(request)
-    }
+    if (!matched) refuseOptionAnswer(request, raw)
     const actionId = String(matched.value)
     const action = legal.find((a) => a.id === actionId)
     this.pending = null
@@ -491,7 +490,7 @@ export class FlowGame implements Playable<PlayerView> {
       (request.options ?? []).filter((o) => !o.disabled),
       raw,
     )
-    if (!matched) return this.result(request)
+    if (!matched) refuseOptionAnswer(request, raw)
 
     const seat = request.player
     const actionId = String(matched.value)
