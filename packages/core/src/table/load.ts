@@ -6,7 +6,6 @@
  * Nested values (effects, vs bonuses, cannot, …) stay opaque data.
  */
 
-import { readFileSync } from 'node:fs'
 import { parse as parseYaml } from 'yaml'
 import type { EntityTemplate, PropDefinition } from '../types/state.js'
 
@@ -32,23 +31,7 @@ export interface LoadTableOptions {
   at?: string
 }
 
-/**
- * Load a YAML list file into entity templates.
- */
-export function loadYamlTable(
-  file: string,
-  schema: TableSchema,
-  options: LoadTableOptions = {},
-): EntityTemplate[] {
-  let text: string
-  try {
-    text = readFileSync(file, 'utf8')
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    throw new TableLoadError(`Cannot read table ${file}: ${message}`)
-  }
-  return parseYamlTable(text, schema, { ...options, at: options.at ?? file })
-}
+// loadYamlTable (reads a file) is Node-only: see node/load.ts (BOO-336).
 
 /**
  * Parse an already-read YAML list into entity templates.

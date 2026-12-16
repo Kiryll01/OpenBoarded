@@ -7,15 +7,16 @@
     "openboarded": "./src/index.ts"
   },
   "scripts": {
-    "play": "tsx src/play.ts",
-    "test": "tsx --test src/menu.test.ts",
+    "play": "tsx --conditions=boardsmith-source src/play.ts",
+    "test": "tsx --conditions=boardsmith-source --test src/menu.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@boardsmith/core": "*"
+    "@boardsmith/core": "*",
+    "quickjs-emscripten": "^0.32.0",
+    "typescript": "^5.5.0"
   },
   "devDependencies": {
-    "typescript": "*",
     "@types/node": "*",
     "tsx": "*"
   }
