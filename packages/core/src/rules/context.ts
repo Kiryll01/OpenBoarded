@@ -91,5 +91,5 @@ function defaultStat(
         `Pass a getStat to createRuleContext, or evaluate through the engine.`,
     )
   }
-  return computeStat(state as GameState, target, statId)
+  return computeStat(state as GameState, target, statId, undefined, def)
 }

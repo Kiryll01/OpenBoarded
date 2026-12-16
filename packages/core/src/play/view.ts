@@ -107,6 +107,12 @@ function viewStat(env: Parameters<typeof statValue>[0], target: string, statId: 
   try {
     return statValue(env, target, statId)
   } catch {
-    return computeStat(env.state, target, statId)
+    return computeStat(
+      env.state,
+      target,
+      statId,
+      undefined,
+      env.definition.statDefinitions.find((s) => s.id === statId),
+    )
   }
 }

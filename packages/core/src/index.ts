@@ -193,6 +193,7 @@ export {
   COMPILED_BAD_STUFF_KEY,
   COMPILED_ON_PLAY_KEY,
 } from './effects/compile.js'
+export { limitStat } from './stats.js'
 export { computeStat, getStat, applyEntityModifiers, removeEntityModifiers } from './stats.js'
 export { emptyDefinition } from './definition.js'
 export { constantAt, ConstantError } from './constants.js'

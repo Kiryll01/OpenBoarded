@@ -25,6 +25,7 @@ import { registerEntityPrimitives } from './entities.js'
 import { registerPlacementPrimitives } from '../board/placement.js'
 import { registerSpaceOps } from './space-ops.js'
 import { ownerOfSpace, refillSource, spaceHasRoom } from '../spaces.js'
+import { limitStat } from '../stats.js'
 
 const LIST_ANY = { kind: 'list' as const, of: { kind: 'any' as const } }
 
@@ -100,18 +101,24 @@ export function registerBuiltins(): void {
         return current
       }
 
+      // Declared min/max (BOO-335): store only the part that fits, so the raw sum
+      // never drifts outside the limits and a later loss starts from the visible value.
+      const limits = ctx.definition.statDefinitions.find((s) => s.id === stat)
+      const applied = limitStat(resultLevel, limits) - current
+      if (applied === 0 && amount !== 0) return current
+
       const modifier: Modifier = {
         id: `mod_${ctx.state.modifiers.length + 1}`,
         statId: stat,
         target,
         layer: 'add',
-        value: amount,
+        value: applied,
         source: ctx.actor,
         scope: { type: 'permanent' },
       }
       ctx.emit({
         type: 'stat_modified',
-        payload: { modifier, target, stat, amount },
+        payload: { modifier, target, stat, amount: applied },
       })
       return ctx.getStat(stat, target)
     },
