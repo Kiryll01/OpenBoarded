@@ -20,7 +20,7 @@ The package lives in a subfolder of this repository, so the dependency names a c
   ```
 
   Without it the install stops with `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`, and the message names the exact key to add (tested with pnpm 11.28 and a `git+file:` URL of this repository).
-- Runtime dependency: `yaml` only. `typescript` and `quickjs-emscripten` are **optional peer dependencies**: only the Node entry's pack-script sandbox needs them, so install them yourself if you use `loadPack` or the sandbox.
+- Runtime dependency: `yaml` only. `typescript` and `quickjs-emscripten` are **optional peer dependencies**: only the Node entry's pack-script sandbox needs them, so install them yourself if you use `loadPack` or the sandbox. The sandbox is tested with TypeScript 5; the peer range is open (`>=5.5.0`) so that a consumer on a newer TypeScript, which never loads the sandbox, gets no peer warning (pnpm links an optional peer the consumer already has).
 
 Inside this repository the workspace packages still run from source: the `exports` map has a `boardsmith-source` condition that points at `src/`; the CLI uses it (`tsx --conditions=boardsmith-source`, `customConditions` in its tsconfig). Outside, the condition is unknown and `dist/` is used.
 
