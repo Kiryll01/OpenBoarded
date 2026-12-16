@@ -228,9 +228,9 @@ export function statValue(env: EvalEnv, target: string, statId: string): number 
   if (def && typeof def.base === 'object') {
     const value = evalNode(def.base, { ...env, bindings: { ...env.bindings, owner: target } })
     const base = typeof value === 'boolean' ? Number(value) : Number(value ?? 0)
-    return computeStat(env.state, target, statId, Number.isFinite(base) ? base : 0)
+    return computeStat(env.state, target, statId, Number.isFinite(base) ? base : 0, def)
   }
-  return computeStat(env.state, target, statId)
+  return computeStat(env.state, target, statId, undefined, def)
 }
 
 function resolveIdent(path: string[], env: EvalEnv): unknown {

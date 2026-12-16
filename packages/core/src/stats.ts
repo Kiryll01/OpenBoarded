@@ -1,4 +1,4 @@
-import type { GameState } from './types/state.js'
+import type { GameState, StatDefinition } from './types/state.js'
 import type { Modifier } from './types/concepts.js'
 
 /**
@@ -12,10 +12,17 @@ export function computeStat(
   statId: string,
   /** Base from a derived stat's expression (see `statValue`); replaces the entity prop. */
   baseOverride?: number,
+  /**
+   * The declared stat (BOO-335). A plain-number base is the starting value when
+   * the entity has no value of its own (the entity's own value wins); `min` and
+   * `max` limit the result.
+   */
+  def?: Pick<StatDefinition, 'base' | 'min' | 'max'>,
 ): number {
   const entity = state.entities.get(targetId)
   const raw = entity?.props[statId]
-  const base = baseOverride ?? (typeof raw === 'number' ? raw : 0)
+  const declared = typeof def?.base === 'number' ? def.base : 0
+  const base = baseOverride ?? (typeof raw === 'number' ? raw : declared)
 
   const mods = state.modifiers.filter((m) => m.target === targetId && m.statId === statId)
 
@@ -30,7 +37,15 @@ export function computeStat(
     if (value > cap) value = cap
   }
 
-  return value
+  return limitStat(value, def)
+}
+
+/** Applies a declared stat's `min` and `max` (BOO-335). */
+export function limitStat(value: number, def?: Pick<StatDefinition, 'min' | 'max'>): number {
+  let out = value
+  if (def?.max !== undefined && out > def.max) out = def.max
+  if (def?.min !== undefined && out < def.min) out = def.min
+  return out
 }
 
 /**
