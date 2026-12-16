@@ -237,6 +237,7 @@ export type {
 export { hasBot, hasStoryteller, botFor, controllerFor } from './play/actors.js'
 export type { Decider, Bot, StorytellerBrain, Seated, HasBot, HasStoryteller } from './play/actors.js'
 export { undoLastAction, isUndoable } from './play/undo.js'
+export { AnswerRefusedError, checkAnswer } from './decision-check.js'
 
 export {
   GeneratorGame,
